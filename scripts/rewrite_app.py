@@ -576,6 +576,10 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
     weak_missing = collections.Counter()
     weak_desc = []
     rehomed = []
+    # Base names of async function pointers (...Tu). A missing one, left NULL, crashes the
+    # caller before any feature guard, so both the pointer and the function it names are
+    # pointed at a generic nil-returning stub (shims/mobile/AsyncIteratorThunk.s).
+    tu_bases = {e['name'][:-2] for e in info['entries'] if e['name'].endswith('Tu')}
     for ent in info['entries']:
         if ent['libord'] < 1 or ent['libord'] > len(ord_libs):
             continue
@@ -649,6 +653,19 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                 hits[leaf + '-moved'] += 1
         if target_ord is not None:
             macho.set_import_ordinal(data, ent, target_ord)
+        elif name.endswith('Tu') and '_encore_async_fp_stub' in exports and len(name) >= len('_encore_async_fp_stub'):
+            # Async function pointer iOS 16 lacks: NULL would crash the caller (it reads the
+            # pointer's context size at offset 4 and branches to it). Point it at the stub.
+            data[ent['name_offset']:ent['name_offset'] + len(name)] = b'_encore_async_fp_stub'.ljust(len(name), b'\0')
+            ent['name'] = '_encore_async_fp_stub'
+            macho.set_import_ordinal(data, ent, compat_ord)
+            hits['async-fp-stub'] += 1
+        elif name in tu_bases and '_encore_async_stub' in exports and len(name) >= len('_encore_async_stub'):
+            # The async function a stubbed pointer names (or is tail-called directly): same stub.
+            data[ent['name_offset']:ent['name_offset'] + len(name)] = b'_encore_async_stub'.ljust(len(name), b'\0')
+            ent['name'] = '_encore_async_stub'
+            macho.set_import_ordinal(data, ent, compat_ord)
+            hits['async-fn-stub'] += 1
         elif name.endswith(WEAK_DESCRIPTOR_SUFFIXES):
             # Requirement descriptor with no real implementation: bind to NULL.
             macho.set_import_weak(data, ent)

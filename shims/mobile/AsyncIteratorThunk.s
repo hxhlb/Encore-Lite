@@ -26,3 +26,29 @@ _$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj:
 _$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu:
     .long _$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTj - .
     .long 256  // generous fallback; replaced by the exact size at load
+
+// ---- Generic async stub for missing iOS 17/18 async APIs ----------------------
+// A missing async symbol that the rewriter leaves NULL is always fatal: the caller
+// reads the async function pointer's context size (offset 4) and branches to the
+// function before any feature guard runs. rewrite_app.py redirects every missing
+// async function pointer (...Tu) to _encore_async_fp_stub and the async function it
+// names to _encore_async_stub, so the call returns nil/zero instead of crashing.
+//
+// On entry x22 is the context the caller allocated for us (its size comes from the
+// FP below). The caller's continuation deallocs that context and restores x22 (see
+// the resume path), so we only set a zero result and tail-call ResumeParent.
+.text
+.p2align 2
+.globl _encore_async_stub
+_encore_async_stub:
+    mov x0, #0              // nil / zero result (correct for the common optional/Void returns)
+    mov x1, #0
+    ldr x16, [x22, #8]     // context->ResumeParent
+    br x16                  // tail-call it with x22 unchanged
+
+.data
+.p2align 2
+.globl _encore_async_fp_stub
+_encore_async_fp_stub:
+    .long _encore_async_stub - .
+    .long 128              // context size: enough for the caller's Parent/ResumeParent slots
