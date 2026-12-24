@@ -286,6 +286,10 @@ TypeLookupErrorOr<MetadataPackOrValue> decodeName(StringRef name, const Substitu
 
 // ---------------------------------------------------------------------------------------------------- builder
 
+// Set while the system's runtime is asked for a type it alone can know, so that its question about a name it lacks does not
+// come back here.
+thread_local bool askingSystem = false;
+
 class Builder {
   Demangler &dem;
   const Substitution &subst;
@@ -451,8 +455,11 @@ public:
       // Imported C types have no exported descriptor; the system runtime finds them by name.
       if (args.empty() && !parent) {
         std::string name = remangle(decl.node, dem);
-        if (auto type = swift_getTypeByMangledNameInContext(name.data(), name.size(), nullptr, nullptr))
-          return BuiltType(type);
+        askingSystem = true;
+        auto type = swift_getTypeByMangledNameInContext(name.data(), name.size(), nullptr, nullptr);
+        askingSystem = false;
+        if (type) return BuiltType(type);
+        os_log_error(OS_LOG_DEFAULT, "encore: iOS 16 has no imported type %{public}s", name.c_str());
       }
       return TypeLookupError("unknown nominal type");
     }
@@ -828,7 +835,7 @@ struct encore_type_lookup {   // TypeLookupErrorOr<TypeInfo> as iOS 16 returns i
 extern "C" __attribute__((visibility("default"))) int
 encore_resolve_type_name(size_t request, const char *name, size_t len, const void *const *args,
                          const void *substitution, int systemFailed, encore_type_lookup *result) {
-  if (!name || !len) return 0;
+  if (!name || !len || askingSystem) return 0;
   const void *const *contextArguments = nullptr;
   const ContextDescriptor *packs = packContext(substitution, contextArguments);
   if (!packs && !systemFailed && !mayNeedResolver(name, len)) return 0;

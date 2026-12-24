@@ -7,7 +7,9 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <os/log.h>
+#include <dlfcn.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -135,6 +137,43 @@ static void installLocale(void) {
     }, "@@:", NO);
 }
 
+// iOS 17's accessibility properties that ask a block each time. Intune's hooks need the methods to be there. The getters of iOS 16
+// cannot be made to ask, so with VoiceOver on the block is asked once, when the caller is done setting the element up.
+static void installAccessibility(void) {
+    static const char *const names[] = {
+        "accessibilityLabel", "accessibilityValue", "accessibilityHint", "accessibilityIdentifier",
+        "accessibilityLanguage", "accessibilityTextualContext", "accessibilityUserInputLabels", "accessibilityAttributedUserInputLabels",
+        "accessibilityAttributedLabel", "accessibilityAttributedValue", "accessibilityAttributedHint", "accessibilityHeaderElements",
+        "accessibilityElements", "automationElements", "accessibilityCustomActions", "accessibilityCustomRotors", "accessibilityPath",
+        "isAccessibilityElement", "accessibilityElementsHidden", "accessibilityRespondsToUserInteraction", "accessibilityViewIsModal",
+        "accessibilityShouldGroupAccessibilityChildren", "accessibilityTraits", "accessibilityContainerType", "accessibilityNavigationStyle",
+        "accessibilityActivationPoint", "accessibilityFrame", "accessibilityActivate", "accessibilityIncrement", "accessibilityDecrement",
+        "accessibilityPerformEscape", "accessibilityMagicTap", "accessibilityPreviousTextNavigationElement",
+        "accessibilityNextTextNavigationElement", "accessibilityTextInputResponder"};
+    enum { OBJECTS = 17, BOOLS = 22, INTEGERS = 25 };       // the kinds of values above, up to these entries
+    BOOL (*speaking)(void) = dlsym(RTLD_DEFAULT, "UIAccessibilityIsVoiceOverRunning");
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        char getter[80], setter[80], plain[80];
+        snprintf(getter, sizeof getter, "%sBlock", names[i]);
+        snprintf(setter, sizeof setter, "set%c%sBlock:", names[i][0] - 32, names[i] + 1);
+        snprintf(plain, sizeof plain, "set%c%s:", names[i][0] - 32, names[i] + 1);
+        const void *key = names[i]; SEL apply = sel_registerName(plain);
+        add("NSObject", getter, ^id(id self) { return objc_getAssociatedObject(self, key); }, "@?@:", NO);
+        add("NSObject", setter, ^(id self, id block) {
+            objc_setAssociatedObject(self, key, block, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            if (!block || i >= INTEGERS || !speaking || !speaking()) return;
+            __weak id element = self;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                id target = element, now = objc_getAssociatedObject(target, key);
+                if (!now || ![target respondsToSelector:apply]) return;
+                if (i < OBJECTS) ((void (*)(id, SEL, id))objc_msgSend)(target, apply, ((id (^)(void))now)());
+                else if (i < BOOLS) ((void (*)(id, SEL, BOOL))objc_msgSend)(target, apply, ((BOOL (^)(void))now)());
+                else ((void (*)(id, SEL, uint64_t))objc_msgSend)(target, apply, ((uint64_t (^)(void))now)());
+            });
+        }, "v@:@?", NO);
+    }
+}
+
 static void installMisc(void) {
     add("PKToolPicker", "initWithToolItems:", ^id(id self, NSArray *items) {
         return ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("init"));
@@ -181,7 +220,7 @@ static void installAppSelectorGaps(void) {
     Method classMethod = class_getClassMethod(object, forwarding);
     if (classMethod) gOriginalClass = (id (*)(id, SEL, SEL))method_setImplementation(classMethod, (IMP)forwardMissingClass);
     // The frameworks of the classes below are loaded by the app's own links, after this library.
-    dispatch_block_t install = ^{ installWebKit(); installEventKit(); installAnimation(); installLocale(); installMisc(); };
+    dispatch_block_t install = ^{ installWebKit(); installEventKit(); installAnimation(); installLocale(); installMisc(); installAccessibility(); };
     install();
     dispatch_async(dispatch_get_main_queue(), install);
 }

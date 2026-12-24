@@ -229,16 +229,21 @@ static bool layout(const struct mach_header_64 *mh, Layout *out) {
 }
 
 static bool writable(uintptr_t ptr, size_t bytes) {
-    vm_address_t base = ptr;
-    vm_size_t length = 0;
-    vm_region_basic_info_data_64_t info;
-    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-    mach_port_t object = MACH_PORT_NULL;
-    kern_return_t result = vm_region_64(mach_task_self(), &base, &length, VM_REGION_BASIC_INFO_64,
-                                        (vm_region_info_t)&info, &count, &object);
-    if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
-    return result == KERN_SUCCESS && info.protection == (VM_PROT_READ | VM_PROT_WRITE)
-        && base <= ptr && length >= bytes && ptr - base <= length - bytes;
+    // A range can lie in several regions of memory, for example when something else changed the protection of a part.
+    const uintptr_t end = ptr + bytes;
+    while (ptr < end) {
+        vm_address_t base = ptr;
+        vm_size_t length = 0;
+        vm_region_basic_info_data_64_t info;
+        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+        mach_port_t object = MACH_PORT_NULL;
+        kern_return_t result = vm_region_64(mach_task_self(), &base, &length, VM_REGION_BASIC_INFO_64,
+                                            (vm_region_info_t)&info, &count, &object);
+        if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
+        if (result != KERN_SUCCESS || info.protection != (VM_PROT_READ | VM_PROT_WRITE) || base > ptr || !length) return false;
+        ptr = base + length;
+    }
+    return true;
 }
 
 // Static trait tables and Swift protocol conformances can have direct
