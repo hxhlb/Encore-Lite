@@ -18,9 +18,15 @@ __attribute__((visibility("hidden"))) const void *encoreSystemGesture;
 __asm__(".text\n.p2align 2\n.private_extern \"_$s7ENCOREU" NAME "\"\n\"_$s7ENCOREU" NAME "\":\n"
         "adrp x16, _encoreSystemGesture@PAGE\nldr x16, [x16, _encoreSystemGesture@PAGEOFF]\nbr x16\n");
 
+// SwiftUI's own Binding.subscript(dynamicMember:), for shims/subviews/ModelBinding.swift.
+__attribute__((visibility("hidden"))) const void *encoreSystemMemberAddress;
+__asm__(".text\n.p2align 2\n.private_extern _encoreSystemMember\n_encoreSystemMember:\n"
+        "adrp x16, _encoreSystemMemberAddress@PAGE\nldr x16, [x16, _encoreSystemMemberAddress@PAGEOFF]\nbr x16\n");
+
 __attribute__((constructor)) static void find(void) {
     void *swiftui = dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", RTLD_LAZY);
     if (!swiftui) return;
+    encoreSystemMemberAddress = dlsym(swiftui, "$s7SwiftUI7BindingV13dynamicMemberACyqd__Gs15WritableKeyPathCyxqd__G_tcluig");
     encoreSystemGesture = dlsym(swiftui, "$s7SwiftUI" NAME);
     const void *type = dlsym(swiftui, "$s7SwiftUI" NAME "QOMQ");
     unsigned long size = 0;

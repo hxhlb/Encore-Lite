@@ -118,6 +118,11 @@ private extension EnvironmentValues {
     }
 }
 
+/// For shims/subviews/ModelBinding.swift, whose code is not limited to iOS 17.
+@available(iOS 17.0, *)
+@_cdecl("encoreIsObservable")
+func isObservable(_ type: UnsafeRawPointer) -> Bool { unsafeBitCast(type, to: Any.Type.self) is any Observable.Type }
+
 /// iOS 17 puts an app's own app and scene delegates in the environment when
 /// they are Observable. SwiftUI keeps both behind its own delegates, so they
 /// are looked up there.
