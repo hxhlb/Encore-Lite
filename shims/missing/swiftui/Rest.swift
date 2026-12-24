@@ -380,18 +380,6 @@ extension ControlGroup {
     }
 }
 
-@available(iOS 17.0, *)
-extension Picker {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content,
-                                                         @ViewBuilder currentValueLabel: () -> some View) where Label == Text {
-        self.init(title, selection: selection, content: content)
-    }
-    public init(_ titleKey: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content,
-                @ViewBuilder currentValueLabel: () -> some View) where Label == Text {
-        self.init(titleKey, selection: selection, content: content)
-    }
-}
-
 // MARK: - Split views that say which column a phone starts with
 
 @available(iOS 17.0, *)
@@ -771,9 +759,6 @@ extension View {
     public func highPriorityGesture<G: Gesture>(_ gesture: G, name: String?, isEnabled: Bool = true) -> some View {
         self.highPriorityGesture(gesture, including: isEnabled ? .all : .subviews)
     }
-    public func fileExporter<T: Transferable>(isPresented: Binding<Bool>, item: T?, contentTypes: [UTType] = [], defaultFilename: String? = nil,
-                                              onCompletion: @escaping (Result<URL, any Error>) -> Void,
-                                              onCancellation: @escaping () -> Void = {}) -> some View { self }
 }
 
 @available(iOS 17.0, *)

@@ -3,18 +3,24 @@ import UIKit
 
 // SwiftUI 18 exposes the scroll view's geometry as a value. Non-frozen
 // layout lets the client obtain the size and alignment from this module.
-public struct ScrollGeometry: Equatable {
-    public let contentOffset: CGPoint
-    public let contentSize: CGSize
-    private let insets: EdgeInsets
-    public let containerSize: CGSize
+public struct ScrollGeometry: Equatable, CustomDebugStringConvertible {
+    public var contentOffset: CGPoint
+    public var contentSize: CGSize
+    private var insets: EdgeInsets
+    public var containerSize: CGSize
     public var contentInsets: EdgeInsets {
         @_silgen_name("$s7SwiftUI14ScrollGeometryV13contentInsetsAA04EdgeF0Vvg")
         get { insets }
+        set { insets = newValue }
     }
     public var visibleRect: CGRect {
         CGRect(origin: contentOffset, size: containerSize).intersection(CGRect(origin: .zero, size: contentSize))
     }
+    public var bounds: CGRect { CGRect(origin: contentOffset, size: containerSize) }
+    public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) {
+        (self.contentOffset, self.contentSize, insets, self.containerSize) = (contentOffset, contentSize, contentInsets, containerSize)
+    }
+    public var debugDescription: String { "ScrollGeometry(contentOffset: \(contentOffset), contentSize: \(contentSize), contentInsets: \(insets), containerSize: \(containerSize))" }
     @MainActor init(_ scroll: UIScrollView) {
         let inset = scroll.adjustedContentInset
         contentOffset = scroll.contentOffset
@@ -26,7 +32,8 @@ public struct ScrollGeometry: Equatable {
     }
 }
 
-@frozen public enum ScrollPhase: Equatable {
+@frozen public enum ScrollPhase: Equatable, CustomDebugStringConvertible {
+    public var debugDescription: String { "ScrollPhase.\(self)" }
     case idle, tracking, interacting, decelerating, animating
     public var isScrolling: Bool {
         @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg") get { self != .idle }

@@ -7,7 +7,7 @@ private enum CaptureOverride: EnvironmentKey { static var defaultValue: Bool? { 
 private enum LabelsOverride: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum BadgeOverride: EnvironmentKey { static var defaultValue: BadgeProminence { .standard } }
 
-public struct BadgeProminence: Sendable, Equatable {
+public struct BadgeProminence: Sendable, Hashable {
     private let amount: Int
     public static var standard: Self { Self(amount: 0) }
     public static var increased: Self { Self(amount: 1) }
@@ -17,6 +17,7 @@ public struct BadgeProminence: Sendable, Equatable {
 // iOS 17's window-dismissal action. iPhone has a single window, so closing "another"
 // window has nothing to act on.
 public struct DismissWindowAction: Sendable {
+    public func callAsFunction() {}
     public func callAsFunction(id: String) {}
     public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {}
     public func callAsFunction<D: Codable & Hashable>(value: D) {}

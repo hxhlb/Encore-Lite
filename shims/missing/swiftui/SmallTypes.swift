@@ -135,17 +135,6 @@ public struct SlideTransition: Transition {
     }
 }
 
-// MARK: - Directions
-
-@available(iOS 17.0, *)
-@frozen public enum HorizontalDirection: Int8, CaseIterable, Codable {
-    case leading, trailing
-}
-@available(iOS 17.0, *)
-@frozen public enum VerticalDirection: Int8, CaseIterable, Codable {
-    case up, down
-}
-
 // MARK: - Environment
 
 private struct EncoreRangeKey: EnvironmentKey { static var defaultValue: Any? { nil } }

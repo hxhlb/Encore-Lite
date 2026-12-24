@@ -68,3 +68,52 @@ public struct EncoreStringIndex: CustomDebugStringConvertible {
     let value: String.Index
     public var debugDescription: String { String(describing: value) }
 }
+
+public struct EncoreUnitCurve: Hashable {
+    let value: UnitCurve
+    private var name: String { String(reflecting: value) }
+    public static func == (a: Self, b: Self) -> Bool { a.name == b.name }
+    public func hash(into hasher: inout Hasher) { hasher.combine(name) }
+}
+public struct EncoreBound<Value> { var value: Value }
+extension EncoreBound: Identifiable where Value: Identifiable { public var id: Value.ID { value.id } }
+
+// The same for apps that call these directly, under Apple's names.
+extension UUID {
+    @_silgen_name("$s10Foundation4UUIDV1loiySbAC_ACtFZ") public static func encoreLess(_ a: UUID, _ b: UUID) -> Bool { EncoreUUID(value: a) < EncoreUUID(value: b) }
+}
+extension Animation {
+    @_silgen_name("$s7SwiftUI9AnimationV4hash4intoys6HasherVz_tF") public func encoreHash(into hasher: inout Hasher) { EncoreAnimation(value: self).hash(into: &hasher) }
+    @_silgen_name("$s7SwiftUI9AnimationV9hashValueSivg") public func encoreHashValue() -> Int { EncoreAnimation(value: self).hashValue }
+}
+extension ScrollDismissesKeyboardMode {
+    @_silgen_name("$s7SwiftUI27ScrollDismissesKeyboardModeV2eeoiySbAC_ACtFZ") public static func encoreEqual(_ a: Self, _ b: Self) -> Bool { EncoreKeyboardMode(value: a) == EncoreKeyboardMode(value: b) }
+    @_silgen_name("$s7SwiftUI27ScrollDismissesKeyboardModeV4hash4intoys6HasherVz_tF") public func encoreHash(into hasher: inout Hasher) { EncoreKeyboardMode(value: self).hash(into: &hasher) }
+    @_silgen_name("$s7SwiftUI27ScrollDismissesKeyboardModeV9hashValueSivg") public func encoreHashValue() -> Int { EncoreKeyboardMode(value: self).hashValue }
+}
+extension UnitCurve {
+    @_silgen_name("$s7SwiftUI9UnitCurveV4hash4intoys6HasherVz_tF") public func encoreHash(into hasher: inout Hasher) { EncoreUnitCurve(value: self).hash(into: &hasher) }
+    @_silgen_name("$s7SwiftUI9UnitCurveV9hashValueSivg") public func encoreHashValue() -> Int { EncoreUnitCurve(value: self).hashValue }
+    // Quarter circles, as near as a cubic curve comes to them.
+    @_silgen_name("$s7SwiftUI9UnitCurveV14circularEaseInACvgZ") public static func encoreCircularIn() -> UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0.55, y: 0), endControlPoint: UnitPoint(x: 1, y: 0.45)) }
+    @_silgen_name("$s7SwiftUI9UnitCurveV15circularEaseOutACvgZ") public static func encoreCircularOut() -> UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0, y: 0.55), endControlPoint: UnitPoint(x: 0.45, y: 1)) }
+    @_silgen_name("$s7SwiftUI9UnitCurveV17circularEaseInOutACvgZ") public static func encoreCircularInOut() -> UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0.85, y: 0), endControlPoint: UnitPoint(x: 0.15, y: 1)) }
+    @_silgen_name("$s7SwiftUI9UnitCurveV13easeInEaseOutACvgZ") public static func encoreInOut() -> UnitCurve { .easeInOut }
+}
+extension Bindable where Value: Identifiable {
+    @_silgen_name("$s7SwiftUI8BindableVAAs12IdentifiableRzlE2id2IDQzvg") public func encoreID() -> Value.ID { wrappedValue.id }
+}
+extension ButtonBorderShape {
+    // The result's type is Apple's own, which apps have compiled in.
+    @_silgen_name("$s7SwiftUI17ButtonBorderShapeV5inset2byQr12CoreGraphics7CGFloatV_tF") public func encoreInset(by amount: CGFloat) -> some InsettableShape { EncoreButtonInset(value: self, amount: amount) }
+}
+extension Calendar.Identifier { @_silgen_name("$s10Foundation8CalendarV10IdentifierO16debugDescriptionSSvg") public func encoreDebug() -> String { String(describing: self) } }
+extension Locale.Collation { @_silgen_name("$s10Foundation6LocaleV9CollationV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.Currency { @_silgen_name("$s10Foundation6LocaleV8CurrencyV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.LanguageCode { @_silgen_name("$s10Foundation6LocaleV12LanguageCodeV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.MeasurementSystem { @_silgen_name("$s10Foundation6LocaleV17MeasurementSystemV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.NumberingSystem { @_silgen_name("$s10Foundation6LocaleV15NumberingSystemV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.Region { @_silgen_name("$s10Foundation6LocaleV6RegionV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.Script { @_silgen_name("$s10Foundation6LocaleV6ScriptV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.Subdivision { @_silgen_name("$s10Foundation6LocaleV11SubdivisionV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+extension Locale.Variant { @_silgen_name("$s10Foundation6LocaleV7VariantV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }

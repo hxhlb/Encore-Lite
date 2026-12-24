@@ -623,9 +623,10 @@ private func scheduleCompletion(_ animation: Animation?, _ completion: @escaping
     ready.notify(queue: .main) { completion() }
 }
 
-public struct AnimationCompletionCriteria {
-    public static var logicallyComplete: Self { Self() }
-    public static var removed: Self { Self() }
+public struct AnimationCompletionCriteria: Hashable, Sendable {
+    private let whenRemoved: Bool
+    public static var logicallyComplete: Self { Self(whenRemoved: false) }
+    public static var removed: Self { Self(whenRemoved: true) }
 }
 
 extension Transaction {
@@ -836,7 +837,8 @@ extension ToolbarItemPlacement {
     public static func encoreTopTrailing() -> Self { .navigationBarTrailing }
 }
 
-public struct ContainerBackgroundPlacement {
+public struct ContainerBackgroundPlacement: Hashable, Sendable {
+    // Empty: see MobileWidgetBackground.swift.
     public static var navigation: Self { Self() }
     @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV19navigationSplitViewACvgZ")
     public static func encoreSplitPlacement() -> Self { Self() }

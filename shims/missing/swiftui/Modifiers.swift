@@ -41,6 +41,7 @@ public struct SearchPresentationToolbarBehavior {
 @available(iOS 17.0, *)
 final class EncoreToolbarItems {
     struct Item {
+        let id: String
         let placement: ToolbarItemPlacement
         let view: AnyView
     }
@@ -50,7 +51,7 @@ final class EncoreToolbarItems {
 
 // Apple's is frozen with a single class reference, and clients copy it on that assumption.
 @available(iOS 17.0, *)
-@frozen public struct LimitedAvailabilityToolbarContent: ToolbarContent {
+@frozen public struct LimitedAvailabilityToolbarContent: ToolbarContent, CustomizableToolbarContent {
     @usableFromInline let storage: AnyObject
 
     public init<Content: ToolbarContent>(erasing content: Content) {
@@ -65,19 +66,19 @@ final class EncoreToolbarItems {
         if String(describing: type(of: value)).hasPrefix("ToolbarItem") {
             let placement = children.lazy.compactMap { $0.value as? ToolbarItemPlacement }.first ?? .automatic
             if let view = children.lazy.compactMap({ $0.value as? any View }).first {
-                items.append(EncoreToolbarItems.Item(placement: placement, view: AnyView(view)))
+                items.append(EncoreToolbarItems.Item(id: children.lazy.compactMap { $0.value as? String }.first ?? "encore.\(items.count)", placement: placement, view: AnyView(view)))
                 return
             }
         }
         for child in children { collect(child.value, into: &items, depth: depth + 1) }
     }
 
-    @ToolbarContentBuilder public var body: some ToolbarContent {
+    @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
         let items = (storage as! EncoreToolbarItems).items
-        if items.count > 0 { ToolbarItem(placement: items[0].placement) { items[0].view } }
-        if items.count > 1 { ToolbarItem(placement: items[1].placement) { items[1].view } }
-        if items.count > 2 { ToolbarItem(placement: items[2].placement) { items[2].view } }
-        if items.count > 3 { ToolbarItem(placement: items[3].placement) { items[3].view } }
+        if items.count > 0 { ToolbarItem(id: items[0].id, placement: items[0].placement) { items[0].view } }
+        if items.count > 1 { ToolbarItem(id: items[1].id, placement: items[1].placement) { items[1].view } }
+        if items.count > 2 { ToolbarItem(id: items[2].id, placement: items[2].placement) { items[2].view } }
+        if items.count > 3 { ToolbarItem(id: items[3].id, placement: items[3].placement) { items[3].view } }
     }
 }
 

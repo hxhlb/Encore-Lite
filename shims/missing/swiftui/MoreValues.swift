@@ -49,9 +49,4 @@ extension GraphicsContext {
     public func draw(_ run: Text.EncoreSwiftUIMissing::Layout.Run, options: Text.EncoreSwiftUIMissing::Layout.DrawingOptions = .init()) {}
 }
 
-@available(iOS 17.0, *)
-extension EncoreSwiftUIMissing::Shader {
-    public struct UsageType { public static var colorEffect: UsageType { UsageType() } }
-    public func compile(as type: UsageType) async throws {}
-}
 

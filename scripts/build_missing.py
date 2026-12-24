@@ -23,6 +23,8 @@ BORROWED = [
     ('EncoreKeyboardMode', 'Equatable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SQAA'),
     ('EncoreKeyboardMode', 'Hashable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SHAA'),
     ('EncoreButtonShape', 'Shape', '7SwiftUI17ButtonBorderShapeV', 'AA0E0AA'),
+    ('EncoreButtonShape', 'Animatable', '7SwiftUI17ButtonBorderShapeV', 'AA10AnimatableAA'),
+    ('EncoreButtonShape', 'View', '7SwiftUI17ButtonBorderShapeV', 'AA4ViewAA'),
     ('EncoreButtonShape', 'InsettableShape', '7SwiftUI17ButtonBorderShapeV', 'AA010InsettableE0AA'),
     ('EncoreRenderer', 'Observable', '7SwiftUI13ImageRendererCyx', 'G11Observation10ObservableAA'),
     ('EncoreCalendarIdentifier', 'CustomDebugStringConvertible', '10Foundation8CalendarV10IdentifierO', 's28CustomDebugStringConvertibleAA'),
@@ -35,6 +37,8 @@ BORROWED = [
     ('EncoreScript', 'CustomDebugStringConvertible', '10Foundation6LocaleV6ScriptV', 's28CustomDebugStringConvertibleAA'),
     ('EncoreSubdivision', 'CustomDebugStringConvertible', '10Foundation6LocaleV11SubdivisionV', 's28CustomDebugStringConvertibleAA'),
     ('EncoreVariant', 'CustomDebugStringConvertible', '10Foundation6LocaleV7VariantV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreUnitCurve', 'Hashable', '7SwiftUI9UnitCurveV', 'SHAA'),
+    ('EncoreBound', 'Identifiable', '7SwiftUI8BindableVyx', 'Gs12IdentifiableAAsAERzl'),
     ('EncoreStringIndex', 'CustomDebugStringConvertible', 'SS5IndexV', 's28CustomDebugStringConvertibles'),
 ]
 
@@ -107,7 +111,7 @@ def compile_objects(work, modern=False):
                     records[found.groups()] = label
             for stand_in, protocol, kind, conforms in BORROWED:
                 ours, real = records[stand_in, protocol], '_$s' + kind + conforms + 'Mc'
-                pointer = pointers.setdefault('_$s' + re.sub('Cyx', 'C', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
+                pointer = pointers.setdefault('_$s' + re.sub(r'([CV])yx$', r'\1', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
                 before, record = text.split('\n%s:\n' % ours)
                 protocol_line, type_line, table, flags, rest = record.split('\n', 4)
                 assert 'Mn-' in type_line and flags.startswith('\t.long\t'), (type_line, flags)
@@ -231,7 +235,7 @@ def compile_objects(work, modern=False):
         # The generated names of an app's pictures: a type whose name the SDK keeps to itself.
         module('DeveloperToolsSupport', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
-                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'AnimatorModifiers',
+                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
@@ -243,6 +247,7 @@ def compile_objects(work, modern=False):
         for name, abi in (('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
                           ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit')):
             sw('Encore' + name, ['small/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
+        sw('EncoreDirections', ['small/Directions.swift'], 'small-Directions.o', 'SwiftUI', desk)
         c('small/ToolPicker.m')
         for name, abi in (('ContactAccess', 'ContactsUI'), ('TranslationTask', '_Translation_SwiftUI')):
             sw('Encore' + name, ['swiftui/ported/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
