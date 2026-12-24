@@ -95,6 +95,11 @@ extension ShapeStyle where Resolved == Never {
         self.level = level
     }
     public func _apply(to shape: inout _ShapeStyle_Shape) {
+        // `.background.secondary` is a color of its own, for cards on a page; faded, it would draw nothing.
+        if base is BackgroundStyle, level > 0 {
+            let color: UIColor = level == 1 ? .secondarySystemBackground : level == 2 ? .tertiarySystemBackground : .quaternarySystemFill
+            return AnyShapeStyle(Color(uiColor: color))._apply(to: &shape)
+        }
         // iOS 16 cannot give an arbitrary style a level; fade it the way the levels look.
         let opacity: Double = level <= 0 ? 1 : level == 1 ? 0.5 : level == 2 ? 0.25 : 0.18
         base.opacity(opacity)._apply(to: &shape)

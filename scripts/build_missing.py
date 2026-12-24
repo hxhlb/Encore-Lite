@@ -20,6 +20,8 @@ SRC = ROOT / 'shims/missing'
 BORROWED = [
     ('EncoreUUID', 'Comparable', '10Foundation4UUIDV', 'SLAA'),
     ('EncoreAnimation', 'Hashable', '7SwiftUI9AnimationV', 'SHAA'),
+    ('EncoreKeyEquivalent', 'Equatable', '7SwiftUI13KeyEquivalentV', 'SQAA'),
+    ('EncoreKeyEquivalent', 'Hashable', '7SwiftUI13KeyEquivalentV', 'SHAA'),
     ('EncoreKeyboardMode', 'Equatable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SQAA'),
     ('EncoreKeyboardMode', 'Hashable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SHAA'),
     ('EncoreButtonShape', 'Shape', '7SwiftUI17ButtonBorderShapeV', 'AA0E0AA'),

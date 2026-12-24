@@ -163,9 +163,6 @@ extension MatchedTransitionSourceConfiguration {
     public func encoreBackground(_ color: Color) -> some MatchedTransitionSourceConfiguration { self }
 }
 
-// KeyEquivalent is not Equatable on iOS 16. Same layout, so this conformance stands in for the missing one (aliases.txt).
-public struct EncoreKey: Hashable { var character: Character }
-
 // Apps have the exact type of this result compiled in (it is inlinable in Apple's interface), so it must be this one.
 // iOS 16 does not read the value: it has one spacing between the sections of a list.
 extension View {

@@ -20,6 +20,12 @@ public struct EncoreAnimation: Hashable {
     public func hash(into hasher: inout Hasher) { hasher.combine(String(describing: value)) }
 }
 
+public struct EncoreKeyEquivalent: Hashable {
+    let value: KeyEquivalent
+    public static func == (a: Self, b: Self) -> Bool { a.value.character == b.value.character }
+    public func hash(into hasher: inout Hasher) { hasher.combine(value.character) }
+}
+
 public struct EncoreKeyboardMode: Hashable {
     let value: ScrollDismissesKeyboardMode
     private var name: String { String(describing: value) }
