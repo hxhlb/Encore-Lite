@@ -152,6 +152,11 @@ def components(jailbreak, patcher, installer, launch, data):
     # Apps that see the phone as it is (shims/mobile/JailbreakHiding.m).
     for name in (ROOT / 'shims/modern/show-jailbreak.txt').read_text().split():
         files[beside + 'encore27/show-jailbreak/' + name] = (b'', 0o644)
+    # The Encore Lite control app on the Home Screen. One arm64 app on every chip; apps live under the jailbreak root's /Applications.
+    appdir = ROOT / 'build/app/EncoreLite.app'
+    for p in sorted(appdir.rglob('*')):
+        if p.is_file() and not p.name.startswith('._'):
+            files['Applications/EncoreLite.app/' + str(p.relative_to(appdir))] = (p.read_bytes(), 0o755 if p.name == 'EncoreLite' else 0o644)
     jobs = 'Library/LaunchDaemons/%s.plist'
     files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'], KeepAlive=True), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
@@ -207,6 +212,7 @@ def main():
     if '--host' in sys.argv:
         run('clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
         return
+    run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
     with ThreadPoolExecutor() as pool:
         host = pool.submit(run, 'clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
         built = {}

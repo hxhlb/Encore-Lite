@@ -4,7 +4,8 @@ case "$1" in
 remove)
     for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do
         killall -9 "$name" 2>/dev/null
-    done ;;
+    done
+    uicache -a 2>/dev/null ;;
 purge)
     rm -rf @STATE@ ;;
 esac

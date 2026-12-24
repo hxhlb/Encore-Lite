@@ -713,7 +713,7 @@ static void patchApp(const App &a, bool settle = false) {
 
         // Keep the App Store files, then swap. The record is complete before the first file changes.
         NSString *record = recordFolder(a.identifier), *originals = [record stringByAppendingPathComponent:@"originals"];
-        remove(record); makeFolder(originals); chmod(kState.fileSystemRepresentation, 0700);
+        remove(record); makeFolder(originals); chmod(originals.fileSystemRepresentation, 0700); chmod(kState.fileSystemRepresentation, 0755);
         for (NSString *rel in names) {
             NSString *to = [originals stringByAppendingPathComponent:rel]; makeFolder(to.stringByDeletingLastPathComponent);
             if (copyfile([a.path stringByAppendingPathComponent:rel].fileSystemRepresentation, to.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_CLONE)) fail(@"cannot keep %@: %s", rel, strerror(errno));
@@ -865,7 +865,7 @@ static void setSkipped(NSString *identifier, bool skipped) {
 }
 
 static int lockState() {                    // one run at a time
-    makeFolder(kState); chmod(kState.fileSystemRepresentation, 0700);
+    makeFolder(kState); chmod(kState.fileSystemRepresentation, 0755);   // the control app (mobile) reads records; originals stay 0700
     int fd = open([kState stringByAppendingPathComponent:@"lock"].fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0 || flock(fd, LOCK_EX)) fail(@"cannot lock %@ (run as root)", kState);
     return fd;
