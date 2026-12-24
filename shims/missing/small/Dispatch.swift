@@ -14,3 +14,9 @@ extension DispatchQueue {
         asyncAfter(wallDeadline: wallDeadline, execute: DispatchWorkItem(qos: qos, flags: flags, block: work))
     }
 }
+
+extension DispatchQueue {
+    /// Runs the work in its turn, on this thread if the queue is idle: what sync() does, apart from which thread that is.
+    public func asyncAndWait<T>(execute work: () throws -> T) rethrows -> T { try sync(execute: work) }
+    public func asyncAndWait<T>(flags: DispatchWorkItemFlags, execute work: () throws -> T) rethrows -> T { try sync(flags: flags, execute: work) }
+}

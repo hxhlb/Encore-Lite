@@ -273,7 +273,6 @@ public struct WindowToolbarFullScreenVisibility: Sendable {
 extension View {
     public func gesture<G: Gesture>(_ gesture: G, name: String, isEnabled: Bool = true) -> some View { self.gesture(gesture, including: isEnabled ? .all : .subviews) }
     public func highPriorityGesture<G: Gesture>(_ gesture: G, name: String, isEnabled: Bool = true) -> some View { self.highPriorityGesture(gesture, including: isEnabled ? .all : .subviews) }
-    public func focusedValue<T: AnyObject & Observable>(_ object: T?) -> some View { self }
     public func sectionActions<C: View>(@ViewBuilder content: () -> C) -> some View { self }
     public func tabViewSidebarHeader<C: View>(@ViewBuilder content: () -> C) -> some View { self }
     public func tabViewSidebarFooter<C: View>(@ViewBuilder content: () -> C) -> some View { self }

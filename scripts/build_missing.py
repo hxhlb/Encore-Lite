@@ -195,7 +195,7 @@ def compile_objects(work, modern=False):
              *(f for v in ('6.0', '6.1', '6.2', '6.3', '6.4') for f in ('-Xfrontend', '-define-availability', '-Xfrontend',
                                                                         'SwiftStdlib %s:macOS 13.0, iOS 16.0' % v)),
              '-emit-object', proto / 'StdlibInternals.swift', 'RangeSet.swift', 'RangeSetRanges.swift',
-             'DiscontiguousSlice.swift', '-o', 'RangeSet.o'])
+             'DiscontiguousSlice.swift', SRC / 'runtime/RangeSetOperations.swift', '-o', 'RangeSet.o'])
         objects.append(work / 'RangeSet.o')
 
     # ---- UIKit and friends --------------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ def compile_objects(work, modern=False):
         # The generated names of an app's pictures: a type whose name the SDK keeps to itself.
         module('DeveloperToolsSupport', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
-                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'AnimatorModifiers',
+                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
@@ -240,7 +240,8 @@ def compile_objects(work, modern=False):
            'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
         c('storeui/Period.s', clang + desk, False)
         for name, abi in (('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
-                          ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit')):
+                          ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit'),
+                          ('FileTypes', 'UniformTypeIdentifiers')):
             sw('Encore' + name, ['small/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
         sw('EncoreDirections', ['small/Directions.swift'], 'small-Directions.o', 'SwiftUI', desk)
         c('small/ToolPicker.m')

@@ -871,6 +871,8 @@ public struct ContentUnavailableView<Label: View, Description: View, Actions: Vi
 // iOS 16 presents the same destination with its ordinary navigation animation.
 // Supply real value metadata and witnesses even when a zoom effect is absent.
 public protocol NavigationTransition {}
+public struct AutomaticNavigationTransition: NavigationTransition, Sendable { public init() {} }
+extension NavigationTransition where Self == AutomaticNavigationTransition { public static var automatic: AutomaticNavigationTransition { .init() } }
 public struct ZoomNavigationTransition: NavigationTransition {}
 
 extension NavigationTransition where Self == ZoomNavigationTransition {

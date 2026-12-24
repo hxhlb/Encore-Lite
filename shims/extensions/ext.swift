@@ -173,6 +173,14 @@ private extension EnvironmentValues {
 }
 
 @available(iOS 17.0, *)
+extension EnvironmentValues {
+    public subscript<Model: AnyObject & Observable>(encoreObject type: Model.Type) -> Model? {
+        @_silgen_name("$s7SwiftUI17EnvironmentValuesVyxSgxmcRlzC11Observation10ObservableRzluig") get { self[encore: ModelKey<Model>()] }
+        @_silgen_name("$s7SwiftUI17EnvironmentValuesVyxSgxmcRlzC11Observation10ObservableRzluis") set { self[encore: ModelKey<Model>()] = newValue }
+    }
+}
+
+@available(iOS 17.0, *)
 extension UIApplicationDelegateAdaptor where DelegateType: Observable {
     @_silgen_name("$s7SwiftUI28UIApplicationDelegateAdaptorVAA11Observation10ObservableRzrlEyACyxGxmcfC")
     public init(encoreObservable type: DelegateType.Type) {

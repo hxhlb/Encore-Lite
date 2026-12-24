@@ -244,6 +244,15 @@ extension EncoreSwiftUIMissing::TabSection where Content: EncoreSwiftUIMissing::
         where Header == Text, Footer == EmptyView { self.content = content() }
     public init(_ titleKey: LocalizedStringKey, @EncoreSwiftUIMissing::TabContentBuilder<SelectionValue> content: () -> Content)
         where Header == Text, Footer == EmptyView { self.content = content() }
+    // The same for a selection that can be empty.
+    public init<V: Hashable>(@EncoreSwiftUIMissing::TabContentBuilder<V?> content: () -> Content, @ViewBuilder header: () -> Header)
+        where Header: View, Footer == EmptyView, SelectionValue == V? { self.content = content() }
+    public init<V: Hashable>(@EncoreSwiftUIMissing::TabContentBuilder<V?> content: () -> Content)
+        where Header == EmptyView, Footer == EmptyView, SelectionValue == V? { self.content = content() }
+    public init<V: Hashable, S: StringProtocol>(_ title: S, @EncoreSwiftUIMissing::TabContentBuilder<V?> content: () -> Content)
+        where Header == Text, Footer == EmptyView, SelectionValue == V? { self.content = content() }
+    public init<V: Hashable>(_ titleKey: LocalizedStringKey, @EncoreSwiftUIMissing::TabContentBuilder<V?> content: () -> Content)
+        where Header == Text, Footer == EmptyView, SelectionValue == V? { self.content = content() }
 }
 
 @available(iOS 17.0, *)

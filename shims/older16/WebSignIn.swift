@@ -46,6 +46,27 @@ import SwiftUI
             if !made.start() { made.cancel() }
         }
     }
+    /// iOS 17.4: a web address of the app's own can end it too. Apps use this with iOS 16's WebAuthenticationSession as well, so
+    /// nothing is read from it, and its BrowserSession, a single flag like the one here, is read as such.
+    @available(iOS 17.4, macCatalyst 17.4, *)
+    public func authenticate(using url: URL, callback: ASWebAuthenticationSession.Callback, preferredBrowserSession: BrowserSession? = nil, additionalHeaderFields: [String: String]) async throws -> URL {
+        let anchor = EncoreAnchor()
+        EncoreAnchor.active.insert(anchor)
+        defer { EncoreAnchor.active.remove(anchor) }
+        var session: ASWebAuthenticationSession?
+        defer { session = nil }
+        return try await withCheckedThrowingContinuation { continuation in
+            let made = ASWebAuthenticationSession(url: url, callback: callback) { url, error in
+                if let url { continuation.resume(returning: url) }
+                else { continuation.resume(throwing: error ?? ASWebAuthenticationSessionError(.canceledLogin)) }
+            }
+            made.presentationContextProvider = anchor
+            made.prefersEphemeralWebBrowserSession = preferredBrowserSession?.isEphemeral ?? false
+            if !additionalHeaderFields.isEmpty, made.responds(to: NSSelectorFromString("setAdditionalHeaderFields:")) { made.setValue(additionalHeaderFields, forKey: "additionalHeaderFields") }
+            session = made
+            if !made.start() { made.cancel() }
+        }
+    }
 }
 
 public enum ASAuthorizationResult: @unchecked Sendable {

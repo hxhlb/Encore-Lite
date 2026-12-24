@@ -137,7 +137,7 @@ extension Tip {
     }
     public var shouldDisplayUpdates: AsyncMapSequence<AsyncStream<Tips.Status>, Bool> { statusUpdates.map { $0 == .available } }
 
-    fileprivate func displayed() {
+    func displayed() {
         Store.update("count." + id, default: 0) { $0 += 1 }
         Store.update("last", default: Date.distantPast) { $0 = Date() }
         if let limit = options.lazy.compactMap({ $0 as? Tips.MaxDisplayDuration }).first {
@@ -311,19 +311,54 @@ private struct TipPresentation<T: Tip>: ViewModifier {
     }
     func body(content: Content) -> some View {
         content.background(Color.clear.onAppear { presented = tip?.shouldDisplay ?? false }.id(tip?.id))
+            .background(TipAnchor(tip: presented ? tip : nil, action: action) { presented = false })
             .onReceive(NotificationCenter.default.publisher(for: Store.changed)) { _ in
                 presented = tip.map { presented ? $0.valid : $0.shouldDisplay } ?? false
             }
-            .popover(isPresented: presentedState.projectedValue, arrowEdge: edge) {
-                if let tip { popover(tip) }
-            }
     }
 }
-extension TipPresentation {
-    private func popover(_ tip: T) -> some View {
-        var view = TipView(tip, arrowEdge: edge, action: action)
-        view.framed = false
-        return view.padding().presentationDetents([.height(220), .medium])
+/// A popover on the iPhone too: SwiftUI's own is a sheet there before iOS 16.4.
+private struct TipAnchor: UIViewRepresentable {
+    let tip: (any Tip)?, action: (Tips.Action) -> Void, closed: () -> Void
+    final class Coordinator {
+        weak var popover: TipUIPopoverViewController?
+        var wanted: String?
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {
+        let state = context.coordinator, look = context.environment.tipLook
+        guard let tip else {
+            state.wanted = nil
+            state.popover?.presentingViewController?.dismiss(animated: true)
+            return
+        }
+        guard state.wanted != tip.id else { return }
+        state.wanted = tip.id
+        // Once the view is in place, and after a sheet or another tip has gone.
+        func present(_ tries: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (tries == 0 ? 0.35 : 0.5)) {
+                guard state.wanted == tip.id, state.popover == nil, tries < 12 else { return }
+                guard let window = view.window, view.bounds.width > 0, var top = window.rootViewController else { return present(tries + 1) }
+                while let next = top.presentedViewController { top = next }
+                guard !(top is TipUIPopoverViewController), !top.isBeingDismissed, !top.isBeingPresented, view.isDescendant(of: top.view) || top.presentingViewController == nil
+                else { return present(tries + 1) }
+                let popover = TipUIPopoverViewController(tip, look: look, sourceItem: view, actionHandler: action)
+                popover.closed = { [weak state] in state?.wanted = nil; closed() }
+                state.popover = popover
+                tip.displayed()
+                top.present(popover, animated: true)
+            }
+        }
+        present(0)
+    }
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        coordinator.wanted = nil
+        coordinator.popover?.presentingViewController?.dismiss(animated: false)
     }
 }
 extension View {

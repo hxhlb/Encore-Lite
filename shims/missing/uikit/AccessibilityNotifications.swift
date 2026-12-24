@@ -18,5 +18,14 @@ extension AccessibilityNotification {
 
         public init(_ announcement: String) { text = NSAttributedString(string: announcement) }
         public init(_ announcement: AttributedString) { text = NSAttributedString(announcement) }
+        public init(_ announcement: NSAttributedString) { text = announcement }
+    }
+    public struct PageScrolled: _AccessibilityNotifications {
+        let text: NSAttributedString
+        public var element: Any? { text }
+        public var event: UInt32 { 1009 }
+        public init(_ announcement: String) { text = NSAttributedString(string: announcement) }
+        public init(_ announcement: AttributedString) { text = NSAttributedString(announcement) }
+        public init(_ announcement: NSAttributedString) { text = announcement }
     }
 }

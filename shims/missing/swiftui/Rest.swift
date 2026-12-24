@@ -263,21 +263,6 @@ public struct TabViewCustomization: Equatable, Sendable, Codable {
     public subscript(sectionID id: String) -> [String]? { nil }
     public subscript(sidebarVisibility id: String) -> Visibility { get { .automatic } set {} }
 }
-@available(iOS 17.0, *)
-extension AppStorage where Value == EncoreSwiftUIMissing::TabViewCustomization {
-    public init(wrappedValue: Value = EncoreSwiftUIMissing::TabViewCustomization(), _ key: String, store: UserDefaults? = nil) {
-        // Kept under the key as text: AppStorage of iOS 16 takes raw values only.
-        self = withUnsafePointer(to: AppStorage<EncoreStoredCustomization>(wrappedValue: EncoreStoredCustomization(), key, store: store)) {
-            UnsafeRawPointer($0).assumingMemoryBound(to: Self.self).pointee
-        }
-    }
-}
-struct EncoreStoredCustomization: RawRepresentable {
-    init() {}
-    init?(rawValue: String) {}
-    var rawValue: String { "" }
-}
-
 // MARK: - Pictures from an asset catalog, by their generated names
 
 private extension ImageResource { var picture: Image { Image(name, bundle: bundle) } }

@@ -44,7 +44,7 @@ public struct ScrollPosition: Equatable, @unchecked Sendable {
     }
     public var x: CGFloat? { xValue ?? pointValue?.x }
     public var y: CGFloat? { yValue ?? pointValue?.y }
-    public var isPositionedByUser: Bool { byUser }
+    public var isPositionedByUser: Bool { get { byUser } set { byUser = newValue } }
     /// The user has scrolled to a target: no longer where the app asked for, and nothing to scroll to.
     mutating func followed(_ id: AnyHashable) {
         guard let base = id.base as? any Hashable else { return }

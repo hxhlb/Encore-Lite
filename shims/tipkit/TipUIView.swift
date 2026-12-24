@@ -4,7 +4,7 @@ import UIKit
 /// What TipKit's UIKit views have in common: a TipView, and how it is to look.
 @MainActor final class TipHost {
     let controller = UIHostingController(rootView: AnyView(EmptyView()))
-    var framed = true
+    var framed = true, base = TipLook()
     var tip: (any Tip)?, action: (Tips.Action) -> Void = { _ in }, edge: Edge?
     var imageSize = CGSize.zero, imageStyle: (any ShapeStyle)?, viewStyle: (any TipViewStyle)?, cornerRadius: CGFloat = 13, background: UIColor?
 
@@ -26,6 +26,7 @@ import UIKit
         view.framed = framed
         view.imageSize = imageSize == .zero ? nil : imageSize
         controller.rootView = AnyView(view.padding(framed ? 0 : 16).transformEnvironment(\.tipLook) { [self] look in
+            look = base
             look.radius = cornerRadius
             if let imageStyle { look.imageStyle = AnyShapeStyle(imageStyle) }
             if let viewStyle { look.style = viewStyle }
@@ -111,8 +112,14 @@ import UIKit
         get { super.popoverPresentationController?.sourceItem }
         set { super.popoverPresentationController?.sourceItem = newValue }
     }
+    var closed: (() -> Void)?
+    public func presentationControllerDidDismiss(_ controller: UIPresentationController) { closed?() }
     public convenience init(_ tip: any Tip, sourceItem: any UIPopoverPresentationControllerSourceItem, actionHandler: @escaping (Tips.Action) -> Void = { _ in }) {
+        self.init(tip, look: TipLook(), sourceItem: sourceItem, actionHandler: actionHandler)
+    }
+    convenience init(_ tip: any Tip, look: TipLook, sourceItem: any UIPopoverPresentationControllerSourceItem, actionHandler: @escaping (Tips.Action) -> Void) {
         self.init(nibName: nil, bundle: nil)
+        host.base = look
         (host.tip, host.action, host.framed) = (tip, actionHandler, false)
         modalPresentationStyle = .popover
         super.popoverPresentationController?.sourceItem = sourceItem
