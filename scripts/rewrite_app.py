@@ -54,6 +54,8 @@ UNMAPPED_LIBS = {'libswiftObservation', 'MarketplaceKit', 'Symbols',
 # the phone by shims/swift-darwin and shims/swift-signal) re-export from iOS 16's
 # libswiftDarwin. An import of one of these resolves against its own library; it must not
 # be demoted to a weak "missing" import.
+SWIFTUI = '/System/Library/Frameworks/SwiftUI.framework/SwiftUI'
+
 def _split_overlay_symbols():
     names = set()
     for rel in ('shims/swift-darwin/errno.txt', 'shims/swift-darwin/stdio.txt', 'shims/swift-signal/reexports.txt'):
@@ -497,17 +499,24 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         listed = ios16_exports(path)
         if (name in listed) if listed else (name not in missing.get(macho.lib_leaf(path), ())):
             return None
+        # iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
+        if macho.lib_leaf(path) == 'SwiftUICore' and name in ios16_exports(SWIFTUI):
+            return SWIFTUI
         return ios16_overlay_provider(name)
 
+    needs_swiftui = False
     for ent in info['entries']:
         if ent['libord'] < 1 or ent['libord'] > len(ord_libs):
             continue
         prov = moved_provider(ent)
-        if prov and overlay_leaf_for_library(prov) not in reexport_overlays:
+        if prov == SWIFTUI:
+            needs_swiftui = True
+        elif prov and overlay_leaf_for_library(prov) not in reexport_overlays:
             direct_overlays.add(overlay_leaf_for_library(prov))
 
     desired_libs = [compat_path]
     desired_libs += [f'/usr/lib/swift/libswift{leaf}.dylib' for leaf in sorted(direct_overlays)]
+    desired_libs += [SWIFTUI] if needs_swiftui else []
     desired_libs += list(extra_dylibs)
     ord_by_path = {}
     for i, path in enumerate(ord_libs, 1):
@@ -582,7 +591,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             else:
                 prov = moved_provider(ent)
                 if prov:
-                    leaf_p = overlay_leaf_for_library(prov)
+                    leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
                     macho.set_import_ordinal(data, ent, compat_ord if leaf_p in reexport_overlays else ord_by_path[prov])
                     hits[ent['leaf'] + '-moved'] += 1
             continue
@@ -629,7 +638,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         else:
             prov = moved_provider(ent)
             if prov:
-                leaf_p = overlay_leaf_for_library(prov)
+                leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
                 target_ord = compat_ord if leaf_p in reexport_overlays else ord_by_path[prov]
                 hits[leaf + '-moved'] += 1
         if target_ord is not None:
