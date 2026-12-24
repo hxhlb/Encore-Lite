@@ -776,6 +776,7 @@ static void patchApp(const App &a, bool settle = false) {
         say(@"  done");
     } catch (...) {                         // the reason is often in the helper's log: keep the last one
         copyfile(log.fileSystemRepresentation, kDecryptLog.fileSystemRepresentation, nullptr, COPYFILE_DATA);
+        chmod(kDecryptLog.fileSystemRepresentation, 0644);       // the control app exports it, and it is not root
         remove(work); throw;
     }
     remove(work);
