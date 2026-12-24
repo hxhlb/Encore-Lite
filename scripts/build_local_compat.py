@@ -66,10 +66,24 @@ def compile_foundation(work, sdk, flags, desktop, run):
     run(flags + ['-I', work, '-suppress-warnings', '-Xfrontend', '-disable-availability-checking',
                              '-module-name', 'TipKit', '-emit-object', *sorted(tips.glob('*.swift')), '-o', 'tipkit.o'])
     target_platform(work / 'tipkit.o')
-    # shims/subviews/Text.swift has its own String(_characters:).
+    # shims/subviews/Text.swift has its own String(_characters:), which goes through what iOS 16 has.
     run(['ld', '-r', '-arch', 'arm64', '-unexported_symbol', '_$sSS10FoundationE11_charactersSSAA16AttributedStringV13CharacterViewV_tcfC',
          port, '-o', 'foundation-unique.o'])
     return [work / 'foundation-unique.o', work / 'foundation-names.o', work / 'tipkit.o']
+
+
+def compile_swiftdata(work, common, catalyst, run):
+    """SwiftData and its SwiftUI half, which iOS 16 lacks altogether, over Core Data (tests: shims/swiftdata/tests/run.sh)."""
+    data = SHIMS / 'swiftdata'
+    flags = common + catalyst + ['-suppress-warnings', '-Xfrontend', '-disable-availability-checking']
+    run(flags + ['-enable-testing', '-module-name', 'SwiftData', '-emit-module', '-emit-module-path', 'SwiftData.swiftmodule',
+                 '-emit-object', *sorted(data.glob('*.swift')), '-o', 'swiftdata.o'])
+    run(flags + ['-I', work, '-module-name', '_SwiftData_SwiftUI', '-emit-object', *sorted((data / 'swiftui').glob('*.swift')),
+                 '-o', 'swiftdata-ui.o'])
+    objects = [work / 'swiftdata.o', work / 'swiftdata-ui.o']
+    for obj in objects:
+        target_platform(obj)
+    return objects
 
 
 def compile_all(work, *, mobile=False, diagnostics=()):
@@ -87,8 +101,9 @@ def compile_all(work, *, mobile=False, diagnostics=()):
 
     if mobile:      # independent of the rest: compiled alongside it
         import build_missing
-        pool = ThreadPoolExecutor(2)
+        pool = ThreadPoolExecutor(3)
         newer_foundation = pool.submit(compile_foundation, work, sdk, common + catalyst, desktop, run)
+        swiftdata = pool.submit(compile_swiftdata, work, common, catalyst, run)
         missing_api = pool.submit(build_missing.compile_objects, work)
 
     resources = SHIMS / 'resources'
@@ -181,6 +196,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
                                 SHIMS / 'marketplace/AppDistributor.swift', '-o', 'marketplace.o'])
         objects.append(work / 'marketplace.o')
         objects.extend(newer_foundation.result())
+        objects.extend(swiftdata.result())
         objects.extend(sorted((SHIMS / 'mobile').glob('*.c')))
         objects.append(SHIMS / 'modern/runtime/Availability.c')   # `#available` for widget extensions (rewrite_app.py)
         for source in sorted((SHIMS / 'mobile').glob('*.m')):
