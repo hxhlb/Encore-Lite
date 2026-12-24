@@ -5,6 +5,7 @@
 extern void *makeRegister(void);
 extern void exercise(void *);
 extern int32_t verify(void *);
+extern int32_t exerciseAll(void);
 
 static void *worker(void *state) {
     exercise(state);
@@ -19,6 +20,8 @@ int main(void) {
     for (int i = 0; i < 4; ++i)
         if (pthread_join(workers[i], NULL)) return 3;
     if (verify(state)) return 4;
+    int32_t step = exerciseAll();
+    if (step) { printf("atomic values failed at step %d\n", step); return 5; }
     puts("Atomic and mutex tests passed with four workers and 40000 updates");
     return 0;
 }

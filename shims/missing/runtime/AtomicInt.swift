@@ -43,7 +43,7 @@ extension UnsafeMutablePointer: AtomicRepresentable where Pointee: ~Copyable {
 // One word holding a retained instance, or zero. @_rawLayout makes the type address-only, as Apple's is (its
 // Atomic is raw layout): init() returns through x8 and load() / deinit take self by address. A plain stored
 // property would compile to the same symbol names with a different calling convention.
-// Clients usually inline init() and storeIfNil is not provided (no app imports it); load() is the entry point.
+// Clients usually inline init(); load() and storeIfNil() are the entry points.
 @frozen @_rawLayout(like: _Atomic64BitStorage)
 public struct AtomicLazyReference<Instance: AnyObject>: ~Copyable {
     public init() {
@@ -55,6 +55,15 @@ public struct AtomicLazyReference<Instance: AnyObject>: ~Copyable {
         if let instance = UnsafeRawPointer(bitPattern: bits) {
             Unmanaged<Instance>.fromOpaque(instance).release()
         }
+    }
+
+    /// Keeps the instance if there is none yet, and returns the one that is kept.
+    public func storeIfNil(_ desired: consuming Instance) -> Instance {
+        let mine = Unmanaged.passRetained(desired), bits = UInt(bitPattern: mine.toOpaque())
+        let (found, isMine) = Builtin.cmpxchg_acqrel_acquire_Int64(Builtin.addressOfRawLayout(self), UInt64(0)._value, UInt64(bits)._value)
+        if Bool(isMine) { return mine.takeUnretainedValue() }
+        mine.release()
+        return Unmanaged<Instance>.fromOpaque(UnsafeRawPointer(bitPattern: UInt(found))!).takeUnretainedValue()
     }
 
     public func load() -> Instance? {
