@@ -11,6 +11,22 @@ static const struct { const char *name, *older; } EncoreSymbolNames[] = {
 #include "SymbolNames.inc"
 };
 
+// Symbols that are new: one that says about the same instead of nothing, which would leave a button without a face.
+// One text with offsets into it, so that it needs no memory of its own in each app.
+#include "SymbolFallbacks.inc"
+
+static const char *EncoreNearestSymbol(const char *name) {
+    size_t low = 0, high = sizeof EncoreFallbacks / sizeof *EncoreFallbacks;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        const char *entry = EncoreFallbackText + EncoreFallbacks[middle];
+        int order = strcmp(name, entry);
+        if (!order) return entry + strlen(entry) + 1;
+        if (order < 0) high = middle; else low = middle + 1;
+    }
+    return NULL;
+}
+
 static int EncoreSymbolCompare(const void *key, const void *entry) {
     return strcmp(key, *(const char *const *)entry);
 }
@@ -19,7 +35,7 @@ static int EncoreSymbolCompare(const void *key, const void *entry) {
 const char *encore_older_symbol_name(const char *name) {
     const char *const *found = name ? bsearch(name, EncoreSymbolNames, sizeof EncoreSymbolNames / sizeof *EncoreSymbolNames,
                                               sizeof *EncoreSymbolNames, EncoreSymbolCompare) : NULL;
-    return found ? found[1] : NULL;
+    return found ? found[1] : name ? EncoreNearestSymbol(name) : NULL;
 }
 
 static NSString *EncoreOlderSymbolName(NSString *name) {

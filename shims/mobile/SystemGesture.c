@@ -23,9 +23,18 @@ __attribute__((visibility("hidden"))) const void *encoreSystemMemberAddress;
 __asm__(".text\n.p2align 2\n.private_extern _encoreSystemMember\n_encoreSystemMember:\n"
         "adrp x16, _encoreSystemMemberAddress@PAGE\nldr x16, [x16, _encoreSystemMemberAddress@PAGEOFF]\nbr x16\n");
 
+// SwiftUI's own Image(systemName:) and Image(systemName:variableValue:), for shims/mobile/SymbolImages.swift.
+__attribute__((visibility("hidden"))) const void *encoreSystemImageAddress, *encoreSystemImageValueAddress;
+#define JUMP(name, address) __asm__(".text\n.p2align 2\n.private_extern " #name "\n" #name ":\n" \
+    "adrp x16, " #address "@PAGE\nldr x16, [x16, " #address "@PAGEOFF]\nbr x16\n")
+JUMP(_encoreSystemImage, _encoreSystemImageAddress);
+JUMP(_encoreSystemImageValue, _encoreSystemImageValueAddress);
+
 __attribute__((constructor)) static void find(void) {
     void *swiftui = dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", RTLD_LAZY);
     if (!swiftui) return;
+    encoreSystemImageAddress = dlsym(swiftui, "$s7SwiftUI5ImageV10systemNameACSS_tcfC");
+    encoreSystemImageValueAddress = dlsym(swiftui, "$s7SwiftUI5ImageV10systemName13variableValueACSS_SdSgtcfC");
     encoreSystemMemberAddress = dlsym(swiftui, "$s7SwiftUI7BindingV13dynamicMemberACyqd__Gs15WritableKeyPathCyxqd__G_tcluig");
     encoreSystemGesture = dlsym(swiftui, "$s7SwiftUI" NAME);
     const void *type = dlsym(swiftui, "$s7SwiftUI" NAME "QOMQ");
