@@ -78,7 +78,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
     frameworks = ios / 'System/Library/Frameworks'
     common = ['swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution', '-parse-as-library']
     if mobile:
-        common += ['-D', 'ENCORE_MOBILE', '-target-cpu', 'apple-a11']
+        common += ['-D', 'ENCORE_MOBILE', '-target-cpu', 'apple-a9']
     catalyst = ['-target', 'arm64-apple-ios16.0-macabi', '-F', frameworks, '-I', ios / 'usr/include']
     desktop = ['-target', 'arm64-apple-macosx13.0']
 
@@ -185,7 +185,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
         objects.append(SHIMS / 'modern/runtime/Availability.c')   # `#available` for widget extensions (rewrite_app.py)
         for source in sorted((SHIMS / 'mobile').glob('*.m')):
             obj = work / (source.stem + '.o')
-            run(['clang', *catalyst, '-isysroot', sdk, '-mcpu=apple-a11', '-fobjc-arc', '-fblocks',
+            run(['clang', *catalyst, '-isysroot', sdk, '-mcpu=apple-a9', '-fobjc-arc', '-fblocks',
                  '-I', OPUS / 'include', '-O2', '-Wno-deprecated-declarations', '-c', source, '-o', obj])
             target_platform(obj)
             objects.append(obj)
@@ -229,7 +229,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
             decl = work / f'libswift{overlay}.tbd'
             decl.write_text((BASE / 'rx/libswiftUIKit.tbd').read_text().replace('libswiftUIKit', 'libswift' + overlay))
             reexports.append(f'-Wl,-reexport_library,{decl}')
-    run(['clang', '-target', 'arm64-apple-macosx14.0', '-isysroot', sdk, '-F', frameworks,
+    run(['clang', '-target', 'arm64-apple-macosx14.0', '-mcpu=apple-a9', '-isysroot', sdk, '-F', frameworks,
          '-dynamiclib', '-install_name', install_name,
          '-Wl,-undefined,dynamic_lookup', '-Wl,-not_for_dyld_shared_cache', *reexports,
          *(['-Wl,-unexported_symbols_list,foundation.unexport'] if mobile else []),

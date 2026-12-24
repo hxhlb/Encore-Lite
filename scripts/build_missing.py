@@ -22,11 +22,11 @@ def compile_objects(work, modern=False):
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
     ios = sdk + '/System/iOSSupport'
     swift = ['xcrun', 'swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution',
-             '-parse-as-library', '-target-cpu', 'apple-a11']
+             '-parse-as-library', '-target-cpu', 'apple-a9']
     cat = ['-target', 'arm64-apple-ios16.0-macabi', '-F', ios + '/System/Library/Frameworks', '-I', ios + '/usr/include',
            '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'AppKit']
     desk = ['-target', 'arm64-apple-macosx13.0']
-    clang = ['xcrun', 'clang', '-isysroot', sdk, '-mcpu=apple-a11', '-O2', '-Wno-deprecated-declarations',
+    clang = ['xcrun', 'clang', '-isysroot', sdk, '-mcpu=apple-a9', '-O2', '-Wno-deprecated-declarations',
              '-Wno-unguarded-availability-new', '-Wno-nullability-completeness']
     ccat = clang + ['-target', 'arm64-apple-ios16.0-macabi', '-iframework', ios + '/System/Library/Frameworks']
     cdesk = clang + ['-target', 'arm64-apple-macosx14.0']
@@ -106,7 +106,7 @@ def compile_objects(work, modern=False):
         proto = ROOT / 'scripts/modern/swiftrt/proto'
         rt = ROOT / 'build/modern/swiftrt/swift-6.4.2'
         cxx = ['clang++', '-std=c++17', '-O2', '-fno-exceptions', '-fno-rtti', '-target', 'arm64-apple-macosx14.0',
-               '-mcpu=apple-a11', '-isysroot', sdk, '-I', proto / 'gen', '-I', rt / 'include', '-I', rt / 'stdlib/public/SwiftShims',
+               '-mcpu=apple-a9', '-isysroot', sdk, '-I', proto / 'gen', '-I', rt / 'include', '-I', rt / 'stdlib/public/SwiftShims',
                '-I', rt / 'stdlib/public/runtime', '-I', rt / 'stdlib/include', '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
                '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-DNDEBUG',
                '-fvisibility=hidden', '-ffile-prefix-map=%s/=' % ROOT, '-c']     # the demangler's messages name its files
@@ -130,7 +130,7 @@ def compile_objects(work, modern=False):
             text = (rt / 'stdlib/public/core' / (name + '.swift')).read_text()
             (work / (name + '.swift')).write_text(text.replace('subranges.ranges.enumerated().reversed()',
                                                                'Array(subranges.ranges.enumerated()).reversed()'))
-        run(['xcrun', 'swiftc', '-target', 'arm64-apple-macosx27.0', '-target-cpu', 'apple-a11', '-sdk', sdk, '-parse-as-library',
+        run(['xcrun', 'swiftc', '-target', 'arm64-apple-macosx27.0', '-target-cpu', 'apple-a9', '-sdk', sdk, '-parse-as-library',
              '-module-name', 'EncoreRangeSet', '-module-abi-name', 'Swift', '-O', '-wmo', '-enable-library-evolution',
              '-enable-builtin-module', '-suppress-warnings',
              *(f for v in ('6.0', '6.1', '6.2', '6.3', '6.4') for f in ('-Xfrontend', '-define-availability', '-Xfrontend',
@@ -188,6 +188,16 @@ def compile_objects(work, modern=False):
         run(clang + desk + ['-c', 'swiftui-aliases.s', '-o', 'swiftui-aliases.o'])
         objects.append(work / 'swiftui-aliases.o')
 
+    # ---- iOS 16.1 to 16.4, for phones on an earlier one -----------------------------------------------------------
+    if not modern:
+        c('../older16/RetainRelease.s', clang + desk, False)
+        c('../older16/Immortal.c', cdesk, False)
+        (work / 'immortal.s').write_text('.globl __swiftImmortalRefCount\n.set __swiftImmortalRefCount, 0x80000004ffffffff\n')
+        run(clang + desk + ['-c', 'immortal.s', '-o', 'immortal-count.o'])
+        objects.append(work / 'immortal-count.o')
+        for source, abi in (('WebSignIn', '_AuthenticationServices_SwiftUI'), ('Purchases', 'StoreKit'), ('Foreground', 'AppIntents')):
+            sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi)
+
     # ---- other frameworks ---------------------------------------------------------------------------------------
     sw('EncoreVisionSeam', ['frameworks/Vision.swift'], 'Vision.o', 'Vision',
        extra=('-import-objc-header', str(SRC / 'frameworks/VisionBridge.h')))
@@ -207,7 +217,7 @@ def compile_objects(work, modern=False):
     c('frameworks/AppIntentsResolvers.s')
     if not modern:      # EncoreModern16 links the fuller type-name lookup (swiftrt/proto/lookup.cpp)
         c('frameworks/AppIntentsLookup.c')
-        for framework in ('MapKit', '_MapKit_SwiftUI', 'Charts'):
+        for framework in ('MapKit', '_MapKit_SwiftUI', 'Charts', 'AuthenticationServices'):
             stub = work / (framework + '.tbd')
             stub.write_text((ROOT / 'build/sdk131/ios16_tbds' / (framework + '.tbd')).read_text().replace('arm64-ios', 'arm64-macos'))
             objects.append(stub)

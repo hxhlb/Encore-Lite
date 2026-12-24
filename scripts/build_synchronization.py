@@ -48,7 +48,7 @@ def validate(path, expected):
 
 def build(work):
     sdk = read('xcrun', '--show-sdk-path')
-    swift = ['swiftc', '-sdk', sdk, '-target-cpu', 'apple-a11', '-no-stdlib-rpath']
+    swift = ['swiftc', '-sdk', sdk, '-target-cpu', 'apple-a9', '-no-stdlib-rpath']
     compile_flags = ['-O', '-whole-module-optimization', '-parse-as-library', '-emit-object']
     lib_flags = [*swift, '-target', 'arm64-apple-ios16.0-macabi', '-module-name', 'Synchronization']
     test_flags = [*swift, '-target', 'arm64-apple-ios18.0-macabi']
@@ -61,7 +61,7 @@ def build(work):
     # Use only the SDK module to compile this client. The A11 lacks LDAPR.
     run(*test_flags, *compile_flags, '-Xfrontend', '-disable-concrete-type-metadata-mangled-name-accessors',
         TESTS / 'Client.swift', '-o', work / 'client.o')
-    run('clang', '-isysroot', sdk, '-target', 'arm64-apple-ios18.0-macabi', '-mcpu=apple-a11',
+    run('clang', '-isysroot', sdk, '-target', 'arm64-apple-ios18.0-macabi', '-mcpu=apple-a9',
         '-Wall', '-Werror', '-O2', '-c', TESTS / 'Runner.c', '-o', work / 'runner.o')
     test = work / 'test-sync'
     run(*test_flags, work / 'client.o', work / 'runner.o', lib, '-o', test)

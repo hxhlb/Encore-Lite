@@ -44,7 +44,7 @@ def build(work):
         '-install_name', PROVIDER, '-compatibility_version', '1.0', '-current_version', '1.0',
         '-reexported_symbols_list', symbols, obj, shared, SDK / 'libSystem.B.dylib.tbd', '-o', lib)
     test = work / 'tracking'
-    run('swiftc', '-sdk', sdk, '-target-cpu', 'apple-a11', '-target', 'arm64-apple-ios17.0-macabi',
+    run('swiftc', '-sdk', sdk, '-target-cpu', 'apple-a9', '-target', 'arm64-apple-ios17.0-macabi',
         '-parse-as-library', '-no-stdlib-rpath', '-O', '-whole-module-optimization', '-Xfrontend',
         '-disable-concrete-type-metadata-mangled-name-accessors', ROOT / 'tests/observation/Client.swift',
         '-o', test)

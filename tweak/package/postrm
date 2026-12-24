@@ -6,6 +6,6 @@ remove)
         killall -9 "$name" 2>/dev/null
     done ;;
 purge)
-    if [ -n "@ROOT@" ]; then rm -rf /var/root/Library/encore-lite; else rm -rf /var/lib/encore-lite; fi ;;
+    rm -rf @STATE@ ;;
 esac
 exit 0

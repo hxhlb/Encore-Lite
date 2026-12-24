@@ -22,7 +22,7 @@ def build(work):
     sdk = Path(sp.check_output(['xcrun', '--show-sdk-path'], text=True).strip())
     support = sdk / 'System/iOSSupport'
     swift = ['swiftc', '-sdk', sdk, '-F', support / 'System/Library/Frameworks',
-             '-I', support / 'usr/include', '-target-cpu', 'apple-a11', '-no-stdlib-rpath',
+             '-I', support / 'usr/include', '-target-cpu', 'apple-a9', '-no-stdlib-rpath',
              '-O', '-whole-module-optimization', '-parse-as-library']
     lib = work / LIB
     run(*swift, '-target', 'arm64-apple-ios16.0-macabi', '-enable-library-evolution',

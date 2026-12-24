@@ -3,8 +3,9 @@
 
   build.py [--host]      --host: only the Mac build of encore-patch, for tweak/tests
 
-Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb, where iphoneos-arm is for rootful jailbreaks and
-iphoneos-arm64 for rootless ones. No Apple files go in; components() lists everything.
+Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb. The architecture says what kind of jailbreak a package is
+for, not which chip: iphoneos-arm is rootful, iphoneos-arm64 rootless and iphoneos-arm64e RootHide. No Apple files go in;
+components() lists everything.
 """
 import hashlib
 import io
@@ -30,7 +31,9 @@ from apple_platform import target_platform  # noqa: E402
 PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]
 FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation']
 TIME = 1797984000      # fixed, so the same inputs give the same package
-ROOTS = {'iphoneos-arm': '', 'iphoneos-arm64': '/var/jb'}      # architecture -> where the jailbreak keeps its files
+# architecture -> its number in patcher/main.mm, where its files are, whether the libraries are copied into the apps, and how its launchd
+# jobs name one of iOS's own files (RootHide's tools take every path inside the jailbreak's folder).
+JAILBREAKS = {'iphoneos-arm': (0, '', False, ''), 'iphoneos-arm64': (1, '/var/jb', True, ''), 'iphoneos-arm64e': (2, '', True, '/rootfs')}
 COMPAT = '/usr/lib/EncoreApps16.dylib'
 DATA = 'usr/share/encore-lite/'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
@@ -40,15 +43,25 @@ def run(*args):
     subprocess.run([str(a) for a in args], check=True)
 
 
-def device(sources, name, *flags, entitlements=None):
-    """Compile for the phone with the Mac SDK's Catalyst side, then mark the result as iOS 16."""
+def device(sources, name, *flags, entitlements=None, architectures=('arm64',)):
+    """Compile for the phone with the Mac SDK's Catalyst side, then mark the result as iOS 16.
+
+    A program for apps is arm64 on every chip, as the apps are. What goes into iOS's own programs has to be arm64e too, which they are
+    from the A12 on."""
     out = OUT / 'device' / name
     out.parent.mkdir(parents=True, exist_ok=True)
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
-    run('clang++' if any(str(s).endswith(('.cpp', '.mm')) for s in sources) else 'clang', '-target', 'arm64-apple-ios16.0-macabi',
-        '-isysroot', sdk, '-mcpu=apple-a11', '-fobjc-arc', *sources, *FLAGS, *flags, '-o', out)
-    target_platform(out, device=True)
-    run('strip', '-x', out)
+    parts = []
+    for architecture in architectures:
+        part = out.with_name(out.name + '.' + architecture)
+        run('clang++' if any(str(s).endswith(('.cpp', '.mm')) for s in sources) else 'clang', '-target', architecture + '-apple-ios16.0-macabi',
+            '-isysroot', sdk, '-mcpu=' + {'arm64': 'apple-a9', 'arm64e': 'apple-a12'}[architecture], '-fobjc-arc', *sources, *FLAGS, *flags, '-o', part)
+        target_platform(part, device=True)
+        run('strip', '-x', part)
+        parts.append(part)
+    run('lipo', '-create', *parts, '-output', out) if len(parts) > 1 else shutil.copy(parts[0], out)
+    for part in parts:
+        part.unlink()
     run('ldid', '-S%s' % (entitlements or ''), out)
     return out
 
@@ -95,8 +108,9 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(root, patcher, installer, data):
+def components(jailbreak, patcher, installer, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
+    _number, root, embeds, system = jailbreak
     build = ROOT / 'build'
     libraries = {
         'usr/lib/EncoreApps16.dylib': build / 'mobile/EncoreApps16.dylib',
@@ -109,7 +123,7 @@ def components(root, patcher, installer, data):
         'System/Library/Frameworks/ContactProvider.framework/ContactProvider': build / 'contacts/ContactProvider',
     }
     beside = 'usr/lib/'             # the folder of EncoreApps16
-    if root:                        # encore-patch copies them from one folder into the apps (kProvided in main.mm)
+    if embeds:                      # encore-patch copies them from one folder into the apps (kProvided in main.mm)
         beside = 'usr/lib/encore-lite/'
         libraries = {beside + p.name: side_by_side(p) for p in libraries.values()}
     binaries = {
@@ -137,7 +151,7 @@ def components(root, patcher, installer, data):
     jobs = 'Library/LaunchDaemons/%s.plist'
     files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'], KeepAlive=True), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
-        'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=['/var/containers/Bundle/Application'], StartInterval=1800,
+        'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application'], StartInterval=1800,
         ProcessType='Interactive', StandardOutPath=root + '/var/log/encore-patch.log',
         StandardErrorPath=root + '/var/log/encore-patch.log',
         EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}), 0o644)
@@ -161,8 +175,9 @@ def archive(files):
 
 
 def package(architecture, files):
-    root = ROOTS[architecture]
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root)
+    root = JAILBREAKS[architecture][1]
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace(
+        '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():
         assert b'/Users/' not in data, 'local path in ' + name
@@ -190,16 +205,15 @@ def main():
     with ThreadPoolExecutor() as pool:
         host = pool.submit(run, 'clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
         built = {}
-        for architecture, root in ROOTS.items():
-            folder = 'rootless/' if root else ''
+        for architecture, (number, root, _embeds, _system) in JAILBREAKS.items():
             built[architecture] = (
-                pool.submit(device, PATCHER, folder + 'encore-patch', '-std=c++17', '-DENCORE_ROOT="%s"' % root,
+                pool.submit(device, PATCHER, architecture + '/encore-patch', '-std=c++17', '-DENCORE_JAILBREAK=%d' % number,
                             entitlements=HERE / 'patcher/entitlements.plist'),
-                pool.submit(device, [HERE / 'installer/EncoreInstaller.m'], folder + 'EncoreInstaller.dylib', '-dynamiclib', '-install_name',
-                            '%s/%sEncoreInstaller.dylib' % (root, TWEAKS)))
+                pool.submit(device, [HERE / 'installer/EncoreInstaller.m'], architecture + '/EncoreInstaller.dylib', '-dynamiclib', '-install_name',
+                            '%s/%sEncoreInstaller.dylib' % (root, TWEAKS), architectures=('arm64', 'arm64e')))
         host.result()
         for architecture, (patcher, installer) in built.items():
-            files = components(ROOTS[architecture], patcher.result(), installer.result(), data)
+            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), data)
             out = package(architecture, files)
             print('%s: %d files, %.1f MB' % (out, len(files), out.stat().st_size / 1e6))
 

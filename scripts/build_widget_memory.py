@@ -28,7 +28,7 @@ def main():
         return
     OUT.parent.mkdir(parents=True, exist_ok=True)
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
-    subprocess.run(['clang', '-target', 'arm64-apple-ios16.0-macabi', '-isysroot', sdk, '-mcpu=apple-a11', '-O2',
+    subprocess.run(['clang', '-target', 'arm64-apple-ios16.0-macabi', '-isysroot', sdk, '-mcpu=apple-a9', '-O2',
                     '-Wall', str(ROOT / 'shims/widget-memory/encore-widget-memory.c'), '-framework',
                     'CoreFoundation', '-o', str(OUT)], check=True)
     target_platform(OUT, device=True)

@@ -102,7 +102,7 @@ def generate_upstream():
 def swift_flags(sdk):
     ios = sdk / 'System/iOSSupport'
     common = ['swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution',
-              '-parse-as-library', '-D', 'ENCORE_MOBILE', '-D', 'ENCORE_MODERN', '-target-cpu', 'apple-a11']
+              '-parse-as-library', '-D', 'ENCORE_MOBILE', '-D', 'ENCORE_MODERN', '-target-cpu', 'apple-a9']
     catalyst = ['-target', 'arm64-apple-ios16.0-macabi', '-F', ios / 'System/Library/Frameworks',
                 '-I', ios / 'usr/include']
     return common + catalyst + [

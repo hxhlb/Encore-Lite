@@ -1,9 +1,8 @@
 #!@ROOT@/bin/sh
-# The binaries are arm64 only: an A12 or newer runs its installer as arm64e, which would not load the hooks.
+# Any chip with iOS 16. The version is checked here too: some package managers install without looking at "firmware".
 PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
-case "$(uname -m)" in
-iPhone1[1-9],*|iPhone[2-9][0-9],*|iPad[89],*|iPad[1-9][0-9],*)
-    echo "Encore Lite needs an A11 or older." >&2
-    exit 1 ;;
+case "$(uname -r)" in
+22.*) exit 0 ;;
 esac
-exit 0
+echo "Encore Lite needs iOS 16." >&2
+exit 1

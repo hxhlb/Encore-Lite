@@ -8,10 +8,17 @@
 #import <objc/runtime.h>
 #import <os/log.h>
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
+// Everything Apple added from iOS 16.1 to 18 (scripts/gen_newer_selectors.py), sorted. Includes AppSelectorGaps.inc.
 static const char *const kSelectors[] = {
-#include "AppSelectorGaps.inc"
+#include "NewerSelectors.inc"
 };
+static int compareNames(const void *name, const void *entry) { return strcmp(name, *(const char *const *)entry); }
+static BOOL listed(SEL selector) {
+    return bsearch(sel_getName(selector), kSelectors, sizeof kSelectors / sizeof *kSelectors, sizeof *kSelectors, compareNames) != NULL;
+}
 
 __attribute__((naked)) static void zeroReply(void) {
     __asm__ volatile("mov x0, #0\n" "mov x1, #0\n" "movi d0, #0\n" "movi d1, #0\n" "movi d2, #0\n" "movi d3, #0\n"
@@ -23,8 +30,24 @@ static id gResponder;
 static id (*gOriginal)(id, SEL, SEL);
 static id (*gOriginalClass)(id, SEL, SEL);
 
+// The responder gets a method the first time it is sent.
+static BOOL prepareResponder(SEL selector) {
+    if (class_getInstanceMethod(gResponderClass, selector)) return YES;
+    if (!listed(selector)) return NO;
+    class_addMethod(gResponderClass, selector, (IMP)zeroReply, "v@:");
+    return YES;
+}
+// An object that forwards messages itself (a proxy, a list of delegates) knows better.
+static BOOL forwardsItself(id object, SEL selector) {
+    static IMP original;
+    SEL signature = @selector(methodSignatureForSelector:);
+    if (!original) original = class_getMethodImplementation(objc_getClass("NSObject"), signature);
+    if (class_getMethodImplementation(object_getClass(object), signature) == original) return NO;
+    return ((id (*)(id, SEL, SEL))objc_msgSend)(object, signature, selector) != nil;
+}
+
 static id forwardMissing(id self, SEL _cmd, SEL selector) {
-    if (class_getInstanceMethod(gResponderClass, selector)) {
+    if (prepareResponder(selector) && !forwardsItself(self, selector)) {
         os_log_error(OS_LOG_DEFAULT, "encore: missing method %{public}s on %{public}s", sel_getName(selector),
                      object_getClassName(self));
         return gResponder;
@@ -33,7 +56,7 @@ static id forwardMissing(id self, SEL _cmd, SEL selector) {
 }
 
 static id forwardMissingClass(id self, SEL _cmd, SEL selector) {
-    if (class_getInstanceMethod(gResponderClass, selector)) return gResponder;
+    if (prepareResponder(selector)) return gResponder;
     return gOriginalClass ? gOriginalClass(self, _cmd, selector) : nil;
 }
 
@@ -149,8 +172,6 @@ static void installAppSelectorGaps(void) {
     Class object = objc_getClass("NSObject");
     Class responder = objc_allocateClassPair(object, "EncoreAppZeroResponder", 0);
     if (!responder) return;
-    for (size_t i = 0; i < sizeof kSelectors / sizeof *kSelectors; i++)
-        class_addMethod(responder, sel_registerName(kSelectors[i]), (IMP)zeroReply, "v@:");
     objc_registerClassPair(responder);
     gResponder = class_createInstance(responder, 0);
     gResponderClass = responder;

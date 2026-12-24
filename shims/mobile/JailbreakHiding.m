@@ -55,7 +55,7 @@ static const char *const kHiddenPrefixes[] = {
 static const char *const kHiddenImageSubstrings[] = {
     "EncoreApps16", "EncoreModern16", "encorecompat", "encore-", "libellekit", "ellekit", "substrate", "Substrate", "TweakInject",
     "libhooker", "systemhook", "libroot", "libjailbreak", "Frida", "frida", "cycript", "SSLKillSwitch", "/cores/binpack",
-    "libswift_errno", "libswift_stdio", "libswift_signal", "/var/jb/", "/procursus/",      // the last two: rootless
+    "libswift_errno", "libswift_stdio", "libswift_signal", "/var/jb/", "/procursus/", "/.jbroot-",      // the last three: rootless and RootHide
 };
 
 static const char *const kHiddenSchemes[] = {"cydia", "sileo", "zbra", "installer", "filza", "activator", "undecimus"};

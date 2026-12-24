@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 objs=()
 for f in "$SRC"/*.c; do
   o="$tmp/$(basename "${f%.c}").o"
-  clang -target arm64-apple-ios16.0 -mcpu=apple-a11 -isysroot "$SDK" \
+  clang -target arm64-apple-ios16.0 -mcpu=apple-a9 -isysroot "$SDK" \
     -Wno-incompatible-sysroot -O2 -Wno-deprecated-declarations -Wno-unused-function \
     -c "$f" -o "$o"
   objs+=("$o")

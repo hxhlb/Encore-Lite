@@ -38,23 +38,44 @@ extern "C" int memorystatus_control(uint32_t command, int32_t pid, uint32_t flag
 extern "C" int proc_listallpids(void *, int);
 extern "C" int proc_pidpath(int, void *, uint32_t);
 
-// Where the jailbreak keeps its files: "" when rootful, "/var/jb" when rootless (tweak/build.py). iOS's own /usr/lib and /System are
-// read-only on a rootless jailbreak, so the libraries an app needs are copied into the app, where its sandbox always lets it load them.
-#ifndef ENCORE_ROOT
-#define ENCORE_ROOT ""
+// The kinds of jailbreak a package is made for (tweak/build.py), which differ in where their files are:
+//   rootful    in iOS's own folders
+//   rootless   below /var/jb (Dopamine, palera1n)
+//   RootHide   below a folder with another random name after each jailbreak. This program is in it, so it knows the name. The
+//              tools that come with it take paths inside that folder, and the phone's own files as /rootfs/...
+// iOS's own /usr/lib and /System are read-only on the last two, so the libraries an app needs are copied into the app, where its
+// sandbox always lets it load them.
+#define ENCORE_ROOTFUL 0
+#define ENCORE_ROOTLESS 1
+#define ENCORE_ROOTHIDE 2
+#ifndef ENCORE_JAILBREAK
+#define ENCORE_JAILBREAK ENCORE_ROOTFUL
 #endif
-#define JB @ENCORE_ROOT
-static const bool kEmbeds = sizeof ENCORE_ROOT > 1;
+static const bool kEmbeds = ENCORE_JAILBREAK != ENCORE_ROOTFUL;
+
+static NSString *jailbreakRoot() {
+    if (ENCORE_JAILBREAK == ENCORE_ROOTFUL) return @"";
+    if (ENCORE_JAILBREAK == ENCORE_ROOTLESS) return @"/var/jb";
+    static NSString *root = [] {
+        char path[4096] = {0}; NSString *own = proc_pidpath(getpid(), path, sizeof path) > 0 ? @(path) : @"", *below = @"/usr/bin/encore-patch";
+        return [own hasSuffix:below] ? [own substringToIndex:own.length - below.length] : @"/var/jb";
+    }();
+    return root;
+}
+static NSString *jailbreakPath(NSString *path) { return [jailbreakRoot() stringByAppendingString:path]; }
+// How a tool of the jailbreak has to be told about a file.
+static NSString *forTool(NSString *path) { return ENCORE_JAILBREAK == ENCORE_ROOTHIDE ? [@"/rootfs" stringByAppendingString:path] : path; }
 
 // Backups and what was patched. On the volume of the apps, so that the kept files share their storage.
-static NSString *const kState = kEmbeds ? @"/var/root/Library/encore-lite" : @"/var/lib/encore-lite";
-static NSString *const kData = JB "/usr/share/encore-lite";                // catalog.tsv, forced.txt, split-overlays.txt
-static NSString *const kHelper = JB "/usr/libexec/encore-lite/decrypt";
-static NSString *const kDecryptLog = JB "/var/log/encore-decrypt.log";
-static NSString *const kSigner = JB "/usr/bin/ldid";
-static NSString *const kLibraries = kEmbeds ? JB "/usr/lib/encore-lite" : @"/usr/lib";     // when embedding: all of kProvided, side by side
+static NSString *const kState = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? @"/var/root/Library/encore-lite" : jailbreakPath(@"/var/lib/encore-lite");
+static NSString *const kData = jailbreakPath(@"/usr/share/encore-lite");                // catalog.tsv, forced.txt, split-overlays.txt
+static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decrypt");
+static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
+static NSString *const kSigner = jailbreakPath(@"/usr/bin/ldid");
+static NSString *const kLibraries = kEmbeds ? jailbreakPath(@"/usr/lib/encore-lite") : @"/usr/lib";     // when embedding: all of kProvided, side by side
 static NSString *const kCompatName = @"/usr/lib/EncoreApps16.dylib";       // as the rewriter names it, wherever the file is
-static NSString *const kCompat = kEmbeds ? JB "/usr/lib/encore-lite/EncoreApps16.dylib" : kCompatName;
+static NSString *const kCompat = kEmbeds ? jailbreakPath(@"/usr/lib/encore-lite/EncoreApps16.dylib") : kCompatName;
+static NSString *const kRootNote = @"jailbreak-root";                      // next to EncoreApps16 in an app: see shims/common/ElleKit.h
 static NSString *const kEmbedded = @"Frameworks/encore-lite";              // in an app; shims/mobile/CompatLibrary.h knows this name
 static NSString *const kMarkers = @"encore27/show-jailbreak";              // next to EncoreApps16 (shims/mobile/JailbreakHiding.m)
 static NSString *const kWork = @"/private/var/tmp";
@@ -409,11 +430,17 @@ static void embed(const App &a, NSArray<NSString *> *names) {
         Bytes b = readFile([kLibraries stringByAppendingPathComponent:name]);
         writeFile([a.path stringByAppendingPathComponent:rel], b.data(), b.size(), &like);
     }
+    // The libraries look for the jailbreak's function hook. Its folder has a new name after each RootHide jailbreak.
+    if (ENCORE_JAILBREAK == ENCORE_ROOTHIDE && names.count) {
+        const char *root = jailbreakRoot().fileSystemRepresentation;
+        writeFile([[a.path stringByAppendingPathComponent:kEmbedded] stringByAppendingPathComponent:kRootNote], root, strlen(root), &like);
+    }
 }
 // Identifies the version of the embedded files.
 static NSString *digestOf(NSArray<NSString *> *names) {
     NSMutableString *s = [NSMutableString string];
     for (NSString *n in names) [s appendFormat:@"%@ %@\n", sha256([kLibraries stringByAppendingPathComponent:n]), n];
+    if (ENCORE_JAILBREAK == ENCORE_ROOTHIDE) [s appendString:jailbreakRoot()];
     return s;
 }
 
@@ -479,7 +506,7 @@ static void patchApp(const App &a) {
             NSString *plist = [work stringByAppendingPathComponent:@"entitlements.plist"];
             [c.signing.entitlements writeToFile:plist atomically:NO];
             NSString *identifier = c.signing.identifier.length ? c.signing.identifier : c.path.lastPathComponent;
-            if (run(@[kSigner, [@"-S" stringByAppendingString:plist], @"-Cadhoc", [@"-I" stringByAppendingString:identifier], path])) fail(@"cannot sign %@", c.path);
+            if (run(@[kSigner, [@"-S" stringByAppendingString:forTool(plist)], @"-Cadhoc", [@"-I" stringByAppendingString:identifier], forTool(path)])) fail(@"cannot sign %@", c.path);
         }
 
         [names addObject:a.executable];
