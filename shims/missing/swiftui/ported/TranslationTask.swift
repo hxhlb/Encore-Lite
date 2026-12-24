@@ -1,4 +1,4 @@
-// For apps on the PORTED SwiftUI (EncoreModern16). iOS 16 has no on-device translation session to hand to the
+// iOS 16 has no on-device translation session to hand to the
 // action, so it is never run.
 //
 // Module _Translation_SwiftUI (module-abi-name).

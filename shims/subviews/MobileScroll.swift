@@ -2,28 +2,10 @@
 import SwiftUI
 import UIKit
 
-// iOS 16 offers page snapping for full-width pages. For smaller targets
-// preserve continuous scrolling and use the native fast stopping behavior.
-public protocol ScrollTargetBehavior {}
-public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
-    public init() {}
-}
-public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
-    public struct LimitBehavior {
-        let single: Bool
-        public static var automatic: Self { Self(single: false) }
-        public static var always: Self { Self(single: false) }
-        public static var alwaysByOne: Self { Self(single: true) }
-        public static var alwaysByFew: Self { Self(single: false) }
-        public static var never: Self { Self(single: false) }
-    }
-    let limit: LimitBehavior
-    public init(limitBehavior: LimitBehavior) { limit = limitBehavior }
-}
-
 private struct ScrollOptions: UIViewRepresentable {
     let paging: Bool?
     let flash: Bool
+    var clips: Bool?
     final class Coordinator {
         weak var scroll: UIScrollView?
         var modified = false
@@ -56,6 +38,7 @@ private struct ScrollOptions: UIViewRepresentable {
                 if paging { scroll.isPagingEnabled = true }
                 else { scroll.decelerationRate = .fast }
             }
+            if let clips { scroll.clipsToBounds = clips }
             if flash { scroll.flashScrollIndicators() }
         }
         view.requestSample()
@@ -66,11 +49,17 @@ private struct ScrollOptions: UIViewRepresentable {
     }
 }
 
+/// scrollTargetBehavior(_:), whose types are in ../missing/swiftui/Scrolling.swift. Pages are UIKit's own; stopping at the views
+/// of a stack, or where a behaviour of the app's says, is ScrollTargets.swift. `snap`: 0 few at a time, 1 one, 2 any, -1 not.
+@_silgen_name("encore_scroll_behavior")
+@MainActor public func encoreScrollBehavior(_ content: AnyView, _ paging: Bool, _ snap: Int, _ custom: Any?) -> AnyView {
+    let kinds: [ScrollTargets.Snap] = [.few, .one, .free]
+    return AnyView(content.background(ScrollOptions(paging: paging, flash: false)).snapping(kinds.indices.contains(snap) ? kinds[snap] : nil, custom: custom))
+}
+
 extension View {
-    @_silgen_name("$s7SwiftUI4ViewPAAE20scrollTargetBehavioryQrqd__AA06ScrolleF0Rd__lF")
-    public func encoreScrollTarget<Behavior: ScrollTargetBehavior>(_ behavior: Behavior) -> some View {
-        background(ScrollOptions(paging: behavior is PagingScrollTargetBehavior, flash: false))
-    }
+    @_silgen_name("$s7SwiftUI4ViewPAAE18scrollClipDisabledyQrSbF")
+    public func encoreScrollClip(_ disabled: Bool) -> some View { background(ScrollOptions(paging: nil, flash: false, clips: !disabled)) }
     @_silgen_name("$s7SwiftUI4ViewPAAE21scrollIndicatorsFlash8onAppearQrSb_tF")
     public func encoreFlash(onAppear: Bool) -> some View {
         background(ScrollOptions(paging: nil, flash: onAppear))
@@ -81,7 +70,7 @@ extension View {
     }
     @_silgen_name("$s7SwiftUI4ViewPAAE14contentMargins_3forQr12CoreGraphics7CGFloatV_AA22ContentMarginPlacementVtF")
     public func encoreUniformMargin(_ length: CGFloat, for placement: ContentMarginPlacement) -> some View {
-        padding(.all, placement.indicatorsOnly ? 0 : length)
+        modifier(SafeAreaPaddingModifier(edges: placement.indicatorsOnly ? [] : .all, insets: EdgeInsets(top: length, leading: length, bottom: length, trailing: length)))
     }
     @_silgen_name("$s7SwiftUI4ViewPAAE10onKeyPress_6phases6actionQrAA0E10EquivalentV_AA0eF0V6PhasesVAJ6ResultOAJctF")
     public func encoreKeyWithPhase(_ key: KeyEquivalent, phases: KeyPress.Phases,

@@ -278,3 +278,25 @@ extension SwiftUI.Section {
         return withUnsafePointer(to: made) { UnsafeRawPointer($0).assumingMemoryBound(to: SwiftUI.Section<Parent, Content, Footer>.self).pointee }
     }
 }
+
+// MARK: The outline of a button's border, as a shape
+
+@available(iOS 17.0, *)
+extension ButtonBorderShape: Shape {
+    nonisolated public func path(in rect: CGRect) -> Path {
+        // Which one it is shows in its description only; anything else is drawn as buttons are by default.
+        let kind = String(describing: self)
+        if kind.contains("capsule") || kind.contains("circle") { return Capsule().path(in: rect) }
+        return RoundedRectangle(cornerRadius: min(8, rect.height / 2), style: .continuous).path(in: rect)
+    }
+}
+@available(iOS 17.0, *)
+extension Shape where Self == ButtonBorderShape { public static var buttonBorder: ButtonBorderShape { .automatic } }
+
+@available(iOS 17.0, *)
+extension Label where Title == Text, Icon == Image {
+    public init(_ titleKey: LocalizedStringKey, image resource: ImageResource) { self.init { Text(titleKey) } icon: { Image(name(of: resource), bundle: bundle(of: resource)) } }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image resource: ImageResource) { self.init { Text(title) } icon: { Image(name(of: resource), bundle: bundle(of: resource)) } }
+}
+private func name(of resource: ImageResource) -> String { resource.name }
+private func bundle(of resource: ImageResource) -> Bundle { resource.bundle }

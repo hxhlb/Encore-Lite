@@ -186,6 +186,16 @@ def compile_objects(work, modern=False):
         sw('EncoreStoreUI', ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))],
            'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
         c('storeui/Period.s', clang + desk, False)
+        for name, abi in (('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
+                          ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit')):
+            sw('Encore' + name, ['small/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
+        c('small/ToolPicker.m')
+        for name, abi in (('ContactAccess', 'ContactsUI'), ('TranslationTask', '_Translation_SwiftUI')):
+            sw('Encore' + name, ['swiftui/ported/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
+        sw('EncorePasskeys', ['frameworks/Passkeys.swift'], 'Passkeys.o', 'AuthenticationServices', extra=checks_off + noauto + overlay_off)
+        sw('EncoreProxies', ['frameworks/Proxies.swift'], 'Proxies.o', 'Network', extra=checks_off + noauto)
+        c('frameworks/Smaller.c', cdesk, False)
+        c('runtime/SmallEntries.s', clang + desk, False)
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
@@ -347,6 +357,10 @@ def without_duplicates(objects, taken, work):
             subprocess.run(['ld', '-r', '-arch', 'arm64', '-unexported_symbols_list', str(listing), str(obj), '-o', str(hidden)],
                            check=True)
             print('  %s: %d symbols already provided' % (obj.name, len(duplicate)))
+            # Half of one type and half of another under the same name is worse than either.
+            types = sorted(n for n in duplicate if re.search(r'^_\$s.*(Ma|Mn)$', n))
+            if types:
+                raise ValueError('%s defines types that something else defines too: %s' % (obj.name, types))
             obj = hidden
         taken |= names
         result.append(obj)

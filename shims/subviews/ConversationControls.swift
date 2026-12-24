@@ -30,6 +30,7 @@ public struct IsSelectionEnabledTraitKey: _ViewTraitKey {
     public static var defaultValue: Bool { true }
 }
 
+#if !ENCORE_MOBILE      // ScrollTargets.swift
 // IDs are resolved inside the nearest ScrollViewReader. Programmatic
 // scrolling never replaces the app's own scroll view delegate.
 extension View {
@@ -44,3 +45,4 @@ extension View {
         }
     }
 }
+#endif

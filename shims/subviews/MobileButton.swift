@@ -1,15 +1,6 @@
 #if ENCORE_MOBILE
 import SwiftUI
 
-// A normal iOS 16 button already fires once per press.
-public struct ButtonRepeatBehavior {
-    public static var disabled: Self { Self() }
-}
-extension View {
-    @_silgen_name("$s7SwiftUI4ViewPAAE20buttonRepeatBehavioryQrAA06ButtoneF0VF")
-    public func encoreButtonRepeat(_ behavior: ButtonRepeatBehavior) -> some View { self }
-}
-
 // iOS 16 uses the opacity transition defined by encoreSymbolEffect. All
 // replace variants preserve the image chosen by the original control.
 extension ReplaceSymbolEffect {

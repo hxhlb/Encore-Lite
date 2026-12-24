@@ -1,4 +1,4 @@
-// For apps on the PORTED SwiftUI (EncoreModern16). iOS 16 has no limited contact access, so there is nothing to
+// iOS 16 has no limited contact access, so there is nothing to
 // add: the picker reports that the user granted no further contacts.
 //
 // Module ContactsUI (module-abi-name).

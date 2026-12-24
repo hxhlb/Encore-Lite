@@ -62,17 +62,15 @@ public struct SafeAreaPaddingModifier: ViewModifier {
         self.insets = insets
     }
 
+    // Not padding: a scroll view goes on to the edge, with its content inset, so that the next card shows there.
     public func body(content: Content) -> some View {
-        if let insets {
-            content.padding(EdgeInsets(
-                top: edges.contains(.top) ? insets.top : 0,
-                leading: edges.contains(.leading) ? insets.leading : 0,
-                bottom: edges.contains(.bottom) ? insets.bottom : 0,
-                trailing: edges.contains(.trailing) ? insets.trailing : 0
-            ))
-        } else {
-            content.padding(edges)
-        }
+        let given = insets ?? EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+        return content._safeAreaInsets(EdgeInsets(
+            top: edges.contains(.top) ? given.top : 0,
+            leading: edges.contains(.leading) ? given.leading : 0,
+            bottom: edges.contains(.bottom) ? given.bottom : 0,
+            trailing: edges.contains(.trailing) ? given.trailing : 0
+        ))
     }
 }
 
@@ -237,11 +235,15 @@ extension View {
         }
     }
 
+#if !ENCORE_MOBILE      // MobileScroll.swift
     @_silgen_name("$s7SwiftUI4ViewPAAE18scrollClipDisabledyQrSbF")
     public func encoreScrollClip(_ disabled: Bool) -> some View { self }
+#endif
 
+#if !ENCORE_MOBILE      // ScrollTargets.swift
     @_silgen_name("$s7SwiftUI4ViewPAAE18scrollTargetLayout9isEnabledQrSb_tF")
     public func encoreScrollTargets(isEnabled: Bool) -> some View { self }
+#endif
 }
 
 @frozen public struct _GeometryGroupEffect: ViewModifier {
@@ -401,7 +403,7 @@ public struct ScrollAnchorRole: Hashable, Sendable {
 extension View {
     @_silgen_name("$s7SwiftUI4ViewPAAE14contentMargins__3forQrAA4EdgeO3SetV_12CoreGraphics7CGFloatVSgAA22ContentMarginPlacementVtF")
     public func encoreMargin(_ edges: Edge.Set, _ length: CGFloat?, for placement: ContentMarginPlacement) -> some View {
-        padding(edges, placement.indicatorsOnly ? 0 : length)
+        modifier(SafeAreaPaddingModifier(edges: placement.indicatorsOnly ? [] : edges, insets: length.map { EdgeInsets(top: $0, leading: $0, bottom: $0, trailing: $0) }))
     }
 
     @_silgen_name("$s7SwiftUI4ViewPAAE14contentMargins__3forQrAA4EdgeO3SetV_AA0G6InsetsVAA22ContentMarginPlacementVtF")
@@ -839,6 +841,8 @@ extension ToolbarItemPlacement {
 
 public struct ContainerBackgroundPlacement {
     public static var navigation: Self { Self() }
+    @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV19navigationSplitViewACvgZ")
+    public static func encoreSplitPlacement() -> Self { Self() }
 }
 
 extension View {

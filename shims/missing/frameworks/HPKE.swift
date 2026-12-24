@@ -1,4 +1,4 @@
-// RFC 9180 (HPKE) receiving side on iOS 16's HKDF, ECDH and AEAD, under the
+// RFC 9180 (HPKE) on iOS 16's HKDF, ECDH and AEAD, under the
 // iOS 17 CryptoKit names. Built with -module-abi-name CryptoKit.
 import CryptoKit
 import Foundation
@@ -96,6 +96,49 @@ extension P256.KeyAgreement.PublicKey: HPKEDiffieHellmanPublicKey {
     public func hpkeRepresentation(kem: HPKE.KEM) throws -> Data {
         guard kem == .P256_HKDF_SHA256 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
         return x963Representation
+    }
+}
+
+extension P384.KeyAgreement.PrivateKey: HPKEDiffieHellmanPrivateKeyGeneration {
+    @_silgen_name("$s9CryptoKit4P384O12KeyAgreementO07PrivateD0VAGycfC")
+    public init() { self.init(compactRepresentable: false) }
+}
+extension P384.KeyAgreement.PublicKey: HPKEDiffieHellmanPublicKey {
+    public typealias EphemeralPrivateKey = P384.KeyAgreement.PrivateKey
+    public init<D: ContiguousBytes>(_ serialization: D, kem: HPKE.KEM) throws {
+        guard kem == .P384_HKDF_SHA384 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
+        try self.init(x963Representation: serialization.withUnsafeBytes { Data($0) })
+    }
+    public func hpkeRepresentation(kem: HPKE.KEM) throws -> Data {
+        guard kem == .P384_HKDF_SHA384 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
+        return x963Representation
+    }
+}
+extension P521.KeyAgreement.PrivateKey: HPKEDiffieHellmanPrivateKeyGeneration {
+    @_silgen_name("$s9CryptoKit4P521O12KeyAgreementO07PrivateD0VAGycfC")
+    public init() { self.init(compactRepresentable: false) }
+}
+extension P521.KeyAgreement.PublicKey: HPKEDiffieHellmanPublicKey {
+    public typealias EphemeralPrivateKey = P521.KeyAgreement.PrivateKey
+    public init<D: ContiguousBytes>(_ serialization: D, kem: HPKE.KEM) throws {
+        guard kem == .P521_HKDF_SHA512 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
+        try self.init(x963Representation: serialization.withUnsafeBytes { Data($0) })
+    }
+    public func hpkeRepresentation(kem: HPKE.KEM) throws -> Data {
+        guard kem == .P521_HKDF_SHA512 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
+        return x963Representation
+    }
+}
+extension Curve25519.KeyAgreement.PrivateKey: HPKEDiffieHellmanPrivateKeyGeneration {}
+extension Curve25519.KeyAgreement.PublicKey: HPKEDiffieHellmanPublicKey {
+    public typealias EphemeralPrivateKey = Curve25519.KeyAgreement.PrivateKey
+    public init<D: ContiguousBytes>(_ serialization: D, kem: HPKE.KEM) throws {
+        guard kem == .Curve25519_HKDF_SHA256 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
+        try self.init(rawRepresentation: serialization.withUnsafeBytes { Data($0) })
+    }
+    public func hpkeRepresentation(kem: HPKE.KEM) throws -> Data {
+        guard kem == .Curve25519_HKDF_SHA256 else { throw HPKE.Errors.inconsistentCiphersuiteAndKey }
+        return rawRepresentation
     }
 }
 
@@ -208,12 +251,30 @@ private struct Context: Sendable {
         exporterSecret = kdf.expand(secret, "exp", context, kdf.outputSize).withUnsafeBytes { Data($0) }
     }
 
-    mutating func open(_ input: Data, aad: Data) throws -> Data {
+    private func nonce() throws -> [UInt8] {
         guard suite.aead != .exportOnly else { throw HPKE.Errors.exportOnlyMode }
-        guard input.count >= 16 else { throw HPKE.Errors.ciphertextTooShort }
         guard sequence < UInt64.max else { throw HPKE.Errors.outOfRangeSequenceNumber }
         var nonce = [UInt8](baseNonce)
         for index in 0..<8 { nonce[11 - index] ^= UInt8(truncatingIfNeeded: sequence >> (index * 8)) }
+        return nonce
+    }
+
+    mutating func seal(_ input: Data, aad: Data) throws -> Data {
+        let nonce = try nonce(), sealed: Data
+        if suite.aead == .chaChaPoly {
+            let box = try ChaChaPoly.seal(input, using: key, nonce: ChaChaPoly.Nonce(data: nonce), authenticating: aad)
+            sealed = box.ciphertext + box.tag
+        } else {
+            let box = try AES.GCM.seal(input, using: key, nonce: AES.GCM.Nonce(data: nonce), authenticating: aad)
+            sealed = box.ciphertext + box.tag
+        }
+        sequence += 1
+        return sealed
+    }
+
+    mutating func open(_ input: Data, aad: Data) throws -> Data {
+        let nonce = try nonce()
+        guard input.count >= 16 else { throw HPKE.Errors.ciphertextTooShort }
         let ciphertext = input.dropLast(16), tag = input.suffix(16)
         let plain: Data
         if suite.aead == .chaChaPoly {
@@ -301,6 +362,59 @@ extension HPKE {
         public func exportSecret<Context: DataProtocol>(context exporter: Context,
                                                         outputByteCount: Int) throws -> SymmetricKey {
             try context.export(Data(exporter), outputByteCount)
+        }
+    }
+}
+
+extension HPKE {
+    public struct Sender: Sendable {
+        public let encapsulatedKey: Data
+        private var context: Context
+
+        public init<PK: HPKEDiffieHellmanPublicKey>(recipientKey: PK, ciphersuite: Ciphersuite, info: Data) throws {
+            try self.init(recipientKey, ciphersuite, info, mode: 0, psk: Data(), pskID: Data(), authentication: nil)
+        }
+        public init<PK: HPKEDiffieHellmanPublicKey>(recipientKey: PK, ciphersuite: Ciphersuite, info: Data,
+                                                    presharedKey psk: SymmetricKey, presharedKeyIdentifier pskID: Data) throws {
+            try self.init(recipientKey, ciphersuite, info, mode: 1, psk: psk.withUnsafeBytes { Data($0) }, pskID: pskID, authentication: nil)
+        }
+        public init<SK: HPKEDiffieHellmanPrivateKey>(recipientKey: SK.PublicKey, ciphersuite: Ciphersuite, info: Data,
+                                                     authenticatedBy authenticationKey: SK) throws {
+            try self.init(recipientKey, ciphersuite, info, mode: 2, psk: Data(), pskID: Data(), authentication: (
+                { try authenticationKey.sharedSecretFromKeyAgreement(with: $0) }, { try authenticationKey.publicKey.hpkeRepresentation(kem: $0) }))
+        }
+        public init<SK: HPKEDiffieHellmanPrivateKey>(recipientKey: SK.PublicKey, ciphersuite: Ciphersuite, info: Data,
+                                                     authenticatedBy authenticationKey: SK, presharedKey psk: SymmetricKey,
+                                                     presharedKeyIdentifier pskID: Data) throws {
+            try self.init(recipientKey, ciphersuite, info, mode: 3, psk: psk.withUnsafeBytes { Data($0) }, pskID: pskID, authentication: (
+                { try authenticationKey.sharedSecretFromKeyAgreement(with: $0) }, { try authenticationKey.publicKey.hpkeRepresentation(kem: $0) }))
+        }
+
+        // Encap() / AuthEncap() of DHKEM, RFC 9180 section 4.1.
+        private init<PK: HPKEDiffieHellmanPublicKey>(
+            _ recipient: PK, _ suite: Ciphersuite, _ info: Data, mode: UInt8, psk: Data, pskID: Data,
+            authentication: (secret: (PK) throws -> SharedSecret, publicKey: (KEM) throws -> Data)?
+        ) throws {
+            guard (mode == 1 || mode == 3) == (!psk.isEmpty && !pskID.isEmpty) else { throw Errors.inconsistentPSKInputs }
+            let kem = suite.kem, ephemeral = PK.EphemeralPrivateKey()
+            let encapsulated = try ephemeral.publicKey.hpkeRepresentation(kem: kem)
+            var shared = try ephemeral.sharedSecretFromKeyAgreement(with: recipient).withUnsafeBytes { Data($0) }
+            var kemContext = encapsulated + (try recipient.hpkeRepresentation(kem: kem))
+            if let authentication {
+                shared += try authentication.secret(recipient).withUnsafeBytes { Data($0) }
+                kemContext += try authentication.publicKey(kem)
+            }
+            let kdf = LabeledKDF(hash: kem.hash, suite: Data("KEM".utf8) + bigEndian(kem.identifier, 2))
+            let prk = kdf.extract(salt: Data(), "eae_prk", shared)
+            let secret = kdf.expand(prk, "shared_secret", kemContext, kdf.outputSize).withUnsafeBytes { Data($0) }
+            context = Context(suite: suite, mode: mode, sharedSecret: secret, info: info, psk: psk, pskID: pskID)
+            encapsulatedKey = encapsulated
+        }
+
+        public mutating func seal<M: DataProtocol, AD: DataProtocol>(_ msg: M, authenticating aad: AD) throws -> Data { try context.seal(Data(msg), aad: Data(aad)) }
+        public mutating func seal<M: DataProtocol>(_ msg: M) throws -> Data { try context.seal(Data(msg), aad: Data()) }
+        public func exportSecret<Context: DataProtocol>(context: Context, outputByteCount: Int) throws -> SymmetricKey {
+            try self.context.export(Data(context), outputByteCount)
         }
     }
 }
