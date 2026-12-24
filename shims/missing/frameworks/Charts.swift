@@ -243,13 +243,4 @@ extension View {
     public func chartGesture<G: Gesture>(_ gesture: @escaping (ChartProxy) -> G) -> some View {
         chartOverlay { proxy in Rectangle().fill(Color.clear).contentShape(Rectangle()).gesture(gesture(proxy)) }
     }
-
-    // A chart shows all of its values at once here instead of a part one scrolls through.
-    public func chartScrollableAxes(_ axes: Axis.Set) -> some View { self }
-    public func chartXVisibleDomain<P: Plottable & Numeric>(length: P) -> some View { self }
-    public func chartYVisibleDomain<P: Plottable & Numeric>(length: P) -> some View { self }
-    public func chartScrollPosition<P: Plottable>(x: Binding<P>) -> some View { self }
-    public func chartScrollPosition<P: Plottable>(y: Binding<P>) -> some View { self }
-    public func chartScrollPosition<P: Plottable>(initialX: P) -> some View { self }
-    public func chartScrollPosition<P: Plottable>(initialY: P) -> some View { self }
 }
