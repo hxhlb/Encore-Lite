@@ -198,6 +198,10 @@ def compile_objects(work, modern=False):
         sw('EncoreProxies', ['frameworks/Proxies.swift'], 'Proxies.o', 'Network', extra=checks_off + noauto)
         c('frameworks/Smaller.c', cdesk, False)
         c('runtime/SmallEntries.s', clang + desk, False)
+        c('runtime/TaskEntries.c', cdesk, False)
+        sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
+        sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift'], 'ConcurrencyMore.o', 'Swift', desk,
+           extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
