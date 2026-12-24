@@ -46,6 +46,28 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
   }
 }
 
+extension DragGesture {
+  @_silgen_name("$s7SwiftUI11DragGestureV15minimumDistance15coordinateSpaceAC12CoreGraphics7CGFloatV_xtcAA010CoordinateH8ProtocolRzlufC")
+  public init<Space: CoordinateSpaceProtocol>(_encDistance: CGFloat, space: Space) {
+    self.init(minimumDistance: _encDistance, coordinateSpace: space.coordinateSpace)
+  }
+}
+
+extension SpatialTapGesture {
+  @_silgen_name("$s7SwiftUI17SpatialTapGestureV5count15coordinateSpaceACSi_xtcAA010CoordinateH8ProtocolRzlufC")
+  public init<Space: CoordinateSpaceProtocol>(_encCount: Int, space: Space) {
+    self.init(count: _encCount, coordinateSpace: space.coordinateSpace)
+  }
+}
+
+extension View {
+  // The view this returns is a type apps name together with their own coordinate space, so it has to ask for the protocol those conform to.
+  @_silgen_name("$s7SwiftUI4ViewPAAE12onTapGesture5count15coordinateSpace7performQrSi_qd__ySo7CGPointVctAA010CoordinateI8ProtocolRd__lF")
+  public func _enc_tap<Space: CoordinateSpaceProtocol>(count: Int, space: Space, perform: @escaping (CGPoint) -> Void) -> some View {
+    onTapGesture(count: count, coordinateSpace: space.coordinateSpace, perform: perform)
+  }
+}
+
 @_silgen_name("encore_scroll_container")
 private func scrollContainer(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ axis: Int32, _ result: UnsafeMutablePointer<CGRect>) -> Bool
 

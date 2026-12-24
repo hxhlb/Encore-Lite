@@ -106,16 +106,77 @@ private struct ModelKey<Model: AnyObject>: EnvironmentKey, Hashable {
 
 private extension EnvironmentValues {
     subscript<Model: AnyObject>(encore type: ModelKey<Model>) -> Model? {
-        get { self[ModelKey<Model>.self] }
+        get { self[ModelKey<Model>.self] ?? AppDelegates.find(Model.self, in: self) }
         set { self[ModelKey<Model>.self] = newValue }
     }
 
     subscript<Model: AnyObject>(required type: ModelKey<Model>) -> Model {
-        guard let model = self[ModelKey<Model>.self] else {
-            preconditionFailure("No observable model in environment for \(Model.self)")
+        guard let model = self[encore: type] else {
+            fatalError("No Observable object of type \(Model.self) found. A View.environmentObject(_:) for \(Model.self) may be missing as an ancestor of this view.")
         }
         return model
     }
+}
+
+/// iOS 17 puts an app's own app and scene delegates in the environment when
+/// they are Observable. SwiftUI keeps both behind its own delegates, so they
+/// are looked up there.
+private enum AppDelegates {
+    private struct Key: Hashable { let type: ObjectIdentifier, holder: ObjectIdentifier }
+    private final class Found { weak var object: AnyObject?; init(_ object: AnyObject) { self.object = object } }
+    private static var known: [Key: Found] = [:]
+
+    static func find<Model: AnyObject>(_ type: Model.Type, in values: EnvironmentValues) -> Model? {
+        guard Thread.isMainThread else { return nil }
+        if type is UISceneDelegate.Type {
+            let own = values.ownSceneSession()?.scene
+            let scenes = UIApplication.shared.connectedScenes.sorted { $0.activationState.rawValue < $1.activationState.rawValue && $0.activationState != .unattached }
+            for scene in [own].compactMap({ $0 }) + scenes {
+                if let model: Model = search(scene.delegate) { return model }
+            }
+        }
+        if type is UIApplicationDelegate.Type { return search(UIApplication.shared.delegate) }
+        return nil
+    }
+
+    private static func search<Model: AnyObject>(_ holder: AnyObject?) -> Model? {
+        guard let holder else { return nil }
+        if let model = holder as? Model { return model }
+        let key = Key(type: ObjectIdentifier(Model.self), holder: ObjectIdentifier(holder))
+        if let model = known[key]?.object as? Model { return model }
+        guard let model: Model = look(in: Mirror(reflecting: holder), depth: 3) else { return nil }
+        known[key] = Found(model)
+        return model
+    }
+
+    private static func look<Model: AnyObject>(in mirror: Mirror, depth: Int) -> Model? {
+        for child in mirror.children {
+            if let model = child.value as? Model { return model }
+            guard depth > 0 else { continue }
+            let inner = Mirror(reflecting: child.value)
+            // SwiftUI's own boxes only, never the app's objects.
+            guard inner.displayStyle == .optional || String(reflecting: inner.subjectType).hasPrefix("SwiftUI.") else { continue }
+            if let model: Model = look(in: inner, depth: depth - 1) { return model }
+        }
+        return mirror.superclassMirror.flatMap { look(in: $0, depth: depth) }
+    }
+}
+
+private extension EnvironmentValues {
+    @_silgen_name("$s7SwiftUI17EnvironmentValuesV12sceneSessionSo07UISceneF0CSgvg")
+    func ownSceneSession() -> UISceneSession?
+}
+
+@available(iOS 17.0, *)
+extension UIApplicationDelegateAdaptor where DelegateType: Observable {
+    @_silgen_name("$s7SwiftUI28UIApplicationDelegateAdaptorVAA11Observation10ObservableRzrlEyACyxGxmcfC")
+    public init(encoreObservable type: DelegateType.Type) {
+        self = Self.plain(type)
+    }
+}
+
+private extension UIApplicationDelegateAdaptor {
+    static func plain(_ type: DelegateType.Type) -> Self { Self(type) }
 }
 
 @available(iOS 17.0, *)

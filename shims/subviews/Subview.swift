@@ -671,32 +671,6 @@ public func encoreShapeDirection() -> LayoutDirectionBehavior { .mirrors }
     }
 }
 
-// This requirement has the same layout as the compatibility layer's
-// coordinate-space protocol. Convert to the iOS 16 enum before calling UIKit.
-public protocol LegacySpace {
-    var coordinateSpace: CoordinateSpace { get }
-}
-
-extension DragGesture {
-    @_silgen_name("$s7SwiftUI11DragGestureV15minimumDistance15coordinateSpaceAC12CoreGraphics7CGFloatV_xtcAA010CoordinateH8ProtocolRzlufC")
-    public init<Space: LegacySpace>(encoreDistance: CGFloat, space: Space) {
-        self.init(minimumDistance: encoreDistance, coordinateSpace: space.coordinateSpace)
-    }
-}
-extension SpatialTapGesture {
-    @_silgen_name("$s7SwiftUI17SpatialTapGestureV5count15coordinateSpaceACSi_xtcAA010CoordinateH8ProtocolRzlufC")
-    public init<Space: LegacySpace>(encoreCount: Int, space: Space) {
-        self.init(count: encoreCount, coordinateSpace: space.coordinateSpace)
-    }
-}
-extension View {
-    @_silgen_name("$s7SwiftUI4ViewPAAE12onTapGesture5count15coordinateSpace7performQrSi_qd__ySo7CGPointVctAA010CoordinateI8ProtocolRd__lF")
-    public func encoreTap<Space: LegacySpace>(count: Int, space: Space,
-                                              perform: @escaping (CGPoint) -> Void) -> some View {
-        onTapGesture(count: count, coordinateSpace: space.coordinateSpace, perform: perform)
-    }
-}
-
 extension Color {
     @_silgen_name("$s7SwiftUI5ColorV3mix4with2by2inA2C_SdAA8GradientV0C5SpaceVtF")
     public func encoreMix(with other: Color, by amount: Double, in space: Gradient.ColorSpace) -> Color {
