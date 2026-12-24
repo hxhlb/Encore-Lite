@@ -80,6 +80,27 @@ struct EffectShader: Equatable {
     static func == (a: Self, b: Self) -> Bool { a.reach == b.reach && a.isEnabled == b.isEnabled && a.same(b.shader) }
 }
 extension EffectParameters {
+    /// Without what is no number, as from a division by a size that is not known yet. Newer systems do without it; iOS 16's layers
+    /// raise an exception, and since such a value is never equal to itself the effect would count as changed forever.
+    var finite: Self {
+        func number(_ value: Double, _ neutral: Double) -> Double { value.isFinite ? value : neutral }
+        func number(_ value: CGFloat, _ neutral: CGFloat) -> CGFloat { value.isFinite ? value : neutral }
+        func number(_ angle: Angle) -> Angle { angle.radians.isFinite ? angle : .zero }
+        func number(_ turn: EffectTurn?) -> EffectTurn? {
+            guard let turn, turn.angle.radians.isFinite, turn.x.isFinite, turn.y.isFinite, turn.z.isFinite, turn.anchorZ.isFinite, turn.perspective.isFinite else { return nil }
+            return turn
+        }
+        var result = self
+        (result.opacity, result.x, result.y) = (number(opacity, 1), number(x, 0), number(y, 0))
+        (result.sx, result.sy, result.blur) = (number(sx, 1), number(sy, 1), number(blur, 0))
+        (result.angle, result.hue, result.turn, result.turn2) = (number(angle), number(hue), number(turn), number(turn2))
+        if !anchor.x.isFinite || !anchor.y.isFinite { result.anchor = .center }
+        let t = transform
+        if ![t.a, t.b, t.c, t.d, t.tx, t.ty].allSatisfy(\.isFinite) { result.transform = .identity }
+        (result.brightness, result.contrast) = (number(brightness, 0), number(contrast, 1))
+        (result.grayscale, result.saturation) = (number(grayscale, 0), number(saturation, 1))
+        return result
+    }
     /// `amount` of the way from these to the others, as an animation between the two effects would show them.
     func mixed(with other: Self, _ amount: Double) -> Self {
         if amount >= 1 { return other }
@@ -120,6 +141,7 @@ private struct EffectShaders: ViewModifier {
 /// A view with an effect on it.
 struct EffectOutput: ViewModifier {
     let p: EffectParameters
+    init(p: EffectParameters) { self.p = p.finite }
     func body(content: Content) -> some View {
         content.modifier(EffectShaders(list: p.shaders)).blur(radius: p.blur).opacity(p.opacity).scaleEffect(x: p.sx, y: p.sy, anchor: p.anchor)
             .rotationEffect(p.angle, anchor: p.anchor).modifier(EffectTurns(turn: p.turn)).modifier(EffectTurns(turn: p.turn2)).transformEffect(p.transform)

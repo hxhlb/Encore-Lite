@@ -568,7 +568,7 @@ private struct GeometryEffectReader<Effect: VisualEffect>: ViewModifier {
     func body(content: Content) -> some View {
         content.modifier(EffectOutput(p: current.wrappedValue))
             .onGeometryChange(for: EffectParameters.self) { [effect] proxy in
-                effect(EmptyVisualEffect(), proxy).parameters
+                effect(EmptyVisualEffect(), proxy).parameters.finite
             } action: { current.wrappedValue = $0 }
     }
 }
