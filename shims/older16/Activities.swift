@@ -17,10 +17,42 @@ public struct ActivityContent<State: Decodable & Encodable & Hashable> {
     }
 }
 extension ActivityContent: Sendable where State: Sendable {}
+extension ActivityContent: CustomStringConvertible {
+    public var description: String { "ActivityContent(state: \(state), staleDate: \(String(describing: staleDate)), relevanceScore: \(relevanceScore))" }
+}
 
-public enum ActivityAuthorizationError: Error, Hashable {
+public enum ActivityAuthorizationError: CustomNSError, LocalizedError, Hashable {
     case attributesTooLarge, unsupported, denied, globalMaximumExceeded, targetMaximumExceeded, unsupportedTarget, visibility
     case persistenceFailure, missingProcessIdentifier, unentitled, malformedActivityIdentifier, reconnectNotPermitted
+    public static var errorDomain: String { "com.apple.ActivityKit.ActivityAuthorization" }
+    public var errorCode: Int { position }
+    public var failureReason: String? { nil }
+    public var recoverySuggestion: String? { nil }
+    private var position: Int {
+        let all: [Self] = [.attributesTooLarge, .unsupported, .denied, .globalMaximumExceeded, .targetMaximumExceeded, .unsupportedTarget, .visibility,
+                           .persistenceFailure, .missingProcessIdentifier, .unentitled, .malformedActivityIdentifier, .reconnectNotPermitted]
+        return all.firstIndex(of: self)!
+    }
+}
+
+// Frequent updates by push are a setting of iOS 16.2. Without it there are none, and that never changes. Grok asks at launch.
+extension ActivityAuthorizationInfo {
+    @_silgen_name("$s11ActivityKit0A17AuthorizationInfoC21frequentPushesEnabledSbvg")
+    public func encoreFrequentPushes() -> Bool { false }
+    @_silgen_name("$s11ActivityKit0A17AuthorizationInfoC29frequentPushEnablementUpdatesAC08FrequentfgH0Vvg")
+    public func encoreFrequentPushUpdates() -> FrequentPushEnablementUpdates { FrequentPushEnablementUpdates() }
+
+    public struct FrequentPushEnablementUpdates: AsyncSequence {
+        public typealias Element = Bool
+        public func makeAsyncIterator() -> Iterator { Iterator() }
+        public struct Iterator: AsyncIteratorProtocol {
+            public mutating func next() async -> Bool? {
+                // Waits like the real one: an app that got nil at once might start over.
+                while !Task.isCancelled { try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
+                return nil
+            }
+        }
+    }
 }
 
 extension Activity {

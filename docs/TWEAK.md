@@ -52,6 +52,8 @@ address 0: Muse stopped after signing in and Grok at launch. `encore-patch` give
 (`encore_present_path` in `rewrite.cpp`; the Mac's `rewrite_app.py` does not, it is for phones on 16.7), and `EncoreApps16` takes ActivityKit's names from the one the app loaded. The content of
 an activity (16.2), the Dynamic Island (16.1) and widgets inside `if #available` (16.1) have stand-ins.
 
+`scripts/older_gaps.py` lists what an app would still miss there; it needs the app itself, so run it on every app somebody reports.
+
 No phone with iOS 16.0 was at hand. The stand-ins ran on iOS 16.7 in place of the system's own: a Live Activity from start to end, and the
 widgets of Muse, Todoist and Duolingo, which gave the same descriptions as with the system's. The path was checked with the shared cache of 16.0.3.
 

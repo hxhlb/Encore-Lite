@@ -46,6 +46,7 @@ public struct DynamicIslandExpandedRegion<Content: View> {
     let content: Content
     public init(_ position: DynamicIslandExpandedRegionPosition, priority: Double = 0, @ViewBuilder content: () -> Content) { self.content = content() }
     public var _viewRepresentation: some View { content }
+    public func contentMargins(_ edges: Edge.Set = .all, _ length: Double) -> DynamicIslandExpandedRegion<Content> { self }
 }
 
 extension View {

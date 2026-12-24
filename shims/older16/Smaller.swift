@@ -2,8 +2,10 @@
 import AppIntents
 import CoreGraphics
 import Foundation
+import Network
 @_weakLinked import PencilKit
 import StoreKit
+import SwiftUI
 
 // ---- StoreKit (16.4)
 
@@ -28,6 +30,38 @@ public func encoreSubscriptionPeriod(unit: Product.SubscriptionPeriod.Unit, valu
 
 @_silgen_name("$s8StoreKit7MessageV6ReasonV12billingIssueAEvgZ")
 public func encoreBillingIssue() -> StoreKit.Message.Reason { StoreKit.Message.Reason(rawValue: 2) }
+
+// ---- Network (16.4): NWError as an NSError
+
+extension NWError {
+    @_silgen_name("$s7Network7NWErrorO9errorCodeSivg")
+    public func encoreErrorCode() -> Int {
+        switch self {
+        case .posix(let code): return Int(code.rawValue)
+        case .dns(let code): return Int(code)
+        case .tls(let status): return Int(status)
+        default: return 0
+        }
+    }
+    @_silgen_name("$s7Network7NWErrorO7_domainSSvg")
+    public func encoreErrorDomain() -> String {
+        switch self {
+        case .posix: return kNWErrorDomainPOSIX as String
+        case .dns: return kNWErrorDomainDNS as String
+        case .tls: return kNWErrorDomainTLS as String
+        default: return "Network.NWError"
+        }
+    }
+    @_silgen_name("$s7Network7NWErrorO13errorUserInfoSDySSypGvg")
+    public func encoreErrorUserInfo() -> [String: Any] { [NSLocalizedDescriptionKey: debugDescription] }
+}
+
+// ---- SwiftUI (16.4)
+
+extension ScrollIndicatorVisibility {
+    @_silgen_name("$s7SwiftUI25ScrollIndicatorVisibilityV2eeoiySbAC_ACtFZ")
+    public static func encoreEqual(_ a: Self, _ b: Self) -> Bool { String(describing: a) == String(describing: b) }
+}
 
 // ---- PencilKit (16.4): erasers had one width. Eraser.c has the eraser type.
 

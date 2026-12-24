@@ -10,6 +10,10 @@ public struct ActivityUIDismissalPolicy { var storage: AnyObject }
 public struct AlertConfiguration { var storage: AnyObject }
 public struct PushType { var storage: AnyObject }
 
+public final class ActivityAuthorizationInfo {
+    init() { fatalError() }
+}
+
 public class Activity<Attributes: ActivityAttributes> {
     init() { fatalError() }
     public static func request(attributes: Attributes, contentState: Attributes.ContentState, pushType: PushType?) throws -> Activity<Attributes> { fatalError() }
