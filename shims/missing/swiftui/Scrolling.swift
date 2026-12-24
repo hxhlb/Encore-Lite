@@ -182,8 +182,13 @@ private struct EncorePositionProbe: UIViewRepresentable {
 
 @available(iOS 17.0, *)
 private struct EncorePositionModifier: ViewModifier {
-    let position: ScrollPosition
+    let source: Binding<ScrollPosition>     // a property, so that SwiftUI sees the app change it
     let anchor: UnitPoint?
+    private var position: ScrollPosition { source.wrappedValue }
+    init(source: Binding<ScrollPosition>, anchor: UnitPoint?) {
+        self.source = source
+        self.anchor = anchor
+    }
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content.background(EncorePositionProbe(position: position))
@@ -206,7 +211,7 @@ extension View {
 
     @available(iOS 17.0, *)
     public func scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View {
-        modifier(EncorePositionModifier(position: position.wrappedValue, anchor: anchor))
+        modifier(EncorePositionModifier(source: position, anchor: anchor))
     }
 }
 

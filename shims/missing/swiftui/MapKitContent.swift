@@ -710,17 +710,18 @@ extension MKOverlay {
 // MARK: - Map's initializers
 
 public struct MapContentView<SelectionValue: Hashable, Content: MapContent>: View {
-    let position: MapCameraPosition
-    var binding: Binding<MapCameraPosition>?
+    // Not optional: SwiftUI follows a binding only when it is a property by itself.
+    let position: Binding<MapCameraPosition>
     let bounds: MapCameraBounds?
     let modes: _MapKit_SwiftUI::MapInteractionModes
-    var selection: Binding<SelectionValue?>?
+    let selection: Binding<SelectionValue?>
+    let selects: Bool
     let content: Content
 
     public var body: some View {
-        EncoreMapView(position: position, binding: binding, bounds: bounds, modes: modes, items: content._encoreItems,
-                      select: selection.map { selection in { tag in selection.wrappedValue = tag?.base as? SelectionValue } },
-                      selected: selection?.wrappedValue.map { AnyHashable($0) })
+        EncoreMapView(position: position.wrappedValue, binding: position, bounds: bounds, modes: modes, items: content._encoreItems,
+                      select: selects ? { selection.wrappedValue = $0?.base as? SelectionValue } : nil,
+                      selected: selection.wrappedValue.map { AnyHashable($0) })
     }
 }
 
@@ -732,57 +733,57 @@ extension _MapKit_SwiftUI::Map {
 extension _MapKit_SwiftUI::Map {
     public init(bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, scope: Namespace.ID? = nil)
         where Content == MapContentView<Never, EmptyMapContent> {
-        self.init(encore: MapContentView(position: .automatic, binding: nil, bounds: bounds, modes: interactionModes, selection: nil, content: EmptyMapContent()))
+        self.init(encore: MapContentView(position: .constant(.automatic), bounds: bounds, modes: interactionModes, selection: .constant(nil), selects: false, content: EmptyMapContent()))
     }
     public init<C: MapContent>(bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, scope: Namespace.ID? = nil,
                 @MapContentBuilder content: () -> C)
         where Content == MapContentView<Never, C> {
-        self.init(encore: MapContentView(position: .automatic, binding: nil, bounds: bounds, modes: interactionModes, selection: nil, content: content()))
+        self.init(encore: MapContentView(position: .constant(.automatic), bounds: bounds, modes: interactionModes, selection: .constant(nil), selects: false, content: content()))
     }
     public init<SelectedValue: Hashable>(bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, selection: Binding<SelectedValue?>, scope: Namespace.ID? = nil)
         where Content == MapContentView<SelectedValue, EmptyMapContent> {
-        self.init(encore: MapContentView(position: .automatic, binding: nil, bounds: bounds, modes: interactionModes, selection: selection, content: EmptyMapContent()))
+        self.init(encore: MapContentView(position: .constant(.automatic), bounds: bounds, modes: interactionModes, selection: selection, selects: true, content: EmptyMapContent()))
     }
     public init<SelectedValue: Hashable, C: MapContent>(bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, selection: Binding<SelectedValue?>, scope: Namespace.ID? = nil,
                 @MapContentBuilder content: () -> C)
         where Content == MapContentView<SelectedValue, C> {
-        self.init(encore: MapContentView(position: .automatic, binding: nil, bounds: bounds, modes: interactionModes, selection: selection, content: content()))
+        self.init(encore: MapContentView(position: .constant(.automatic), bounds: bounds, modes: interactionModes, selection: selection, selects: true, content: content()))
     }
     public init(initialPosition: MapCameraPosition, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, scope: Namespace.ID? = nil)
         where Content == MapContentView<Never, EmptyMapContent> {
-        self.init(encore: MapContentView(position: initialPosition, binding: nil, bounds: bounds, modes: interactionModes, selection: nil, content: EmptyMapContent()))
+        self.init(encore: MapContentView(position: .constant(initialPosition), bounds: bounds, modes: interactionModes, selection: .constant(nil), selects: false, content: EmptyMapContent()))
     }
     public init<C: MapContent>(initialPosition: MapCameraPosition, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, scope: Namespace.ID? = nil,
                 @MapContentBuilder content: () -> C)
         where Content == MapContentView<Never, C> {
-        self.init(encore: MapContentView(position: initialPosition, binding: nil, bounds: bounds, modes: interactionModes, selection: nil, content: content()))
+        self.init(encore: MapContentView(position: .constant(initialPosition), bounds: bounds, modes: interactionModes, selection: .constant(nil), selects: false, content: content()))
     }
     public init<SelectedValue: Hashable>(initialPosition: MapCameraPosition, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, selection: Binding<SelectedValue?>, scope: Namespace.ID? = nil)
         where Content == MapContentView<SelectedValue, EmptyMapContent> {
-        self.init(encore: MapContentView(position: initialPosition, binding: nil, bounds: bounds, modes: interactionModes, selection: selection, content: EmptyMapContent()))
+        self.init(encore: MapContentView(position: .constant(initialPosition), bounds: bounds, modes: interactionModes, selection: selection, selects: true, content: EmptyMapContent()))
     }
     public init<SelectedValue: Hashable, C: MapContent>(initialPosition: MapCameraPosition, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, selection: Binding<SelectedValue?>, scope: Namespace.ID? = nil,
                 @MapContentBuilder content: () -> C)
         where Content == MapContentView<SelectedValue, C> {
-        self.init(encore: MapContentView(position: initialPosition, binding: nil, bounds: bounds, modes: interactionModes, selection: selection, content: content()))
+        self.init(encore: MapContentView(position: .constant(initialPosition), bounds: bounds, modes: interactionModes, selection: selection, selects: true, content: content()))
     }
     public init(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, scope: Namespace.ID? = nil)
         where Content == MapContentView<Never, EmptyMapContent> {
-        self.init(encore: MapContentView(position: position.wrappedValue, binding: position, bounds: bounds, modes: interactionModes, selection: nil, content: EmptyMapContent()))
+        self.init(encore: MapContentView(position: position, bounds: bounds, modes: interactionModes, selection: .constant(nil), selects: false, content: EmptyMapContent()))
     }
     public init<C: MapContent>(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, scope: Namespace.ID? = nil,
                 @MapContentBuilder content: () -> C)
         where Content == MapContentView<Never, C> {
-        self.init(encore: MapContentView(position: position.wrappedValue, binding: position, bounds: bounds, modes: interactionModes, selection: nil, content: content()))
+        self.init(encore: MapContentView(position: position, bounds: bounds, modes: interactionModes, selection: .constant(nil), selects: false, content: content()))
     }
     public init<SelectedValue: Hashable>(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, selection: Binding<SelectedValue?>, scope: Namespace.ID? = nil)
         where Content == MapContentView<SelectedValue, EmptyMapContent> {
-        self.init(encore: MapContentView(position: position.wrappedValue, binding: position, bounds: bounds, modes: interactionModes, selection: selection, content: EmptyMapContent()))
+        self.init(encore: MapContentView(position: position, bounds: bounds, modes: interactionModes, selection: selection, selects: true, content: EmptyMapContent()))
     }
     public init<SelectedValue: Hashable, C: MapContent>(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: _MapKit_SwiftUI::MapInteractionModes = .all, selection: Binding<SelectedValue?>, scope: Namespace.ID? = nil,
                 @MapContentBuilder content: () -> C)
         where Content == MapContentView<SelectedValue, C> {
-        self.init(encore: MapContentView(position: position.wrappedValue, binding: position, bounds: bounds, modes: interactionModes, selection: selection, content: content()))
+        self.init(encore: MapContentView(position: position, bounds: bounds, modes: interactionModes, selection: selection, selects: true, content: content()))
     }
 }
 
