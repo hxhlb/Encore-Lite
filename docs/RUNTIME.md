@@ -477,7 +477,10 @@ Other causes found with real apps:
 - The import table can lie in two regions of memory; the `Section` swap gave up there (Lumo).
 - Intune's hooks need the block-based accessibility properties of iOS 17 on `NSObject` (Microsoft Authenticator).
 - Wise stops itself in its obfuscated security component. It is left alone.
+- Microsoft Authenticator hangs in about one launch of ten: its own jailbreak check calls `fork()` while other threads load libraries,
+  and each side waits for a lock of the other. It is on the list of apps that are left alone. Opening it again helps.
+- Proton Authenticator does not open a store that the ported SwiftData made; a store of its own works.
 
 What is missing or different: `Section(isExpanded:)` is always open, SwiftData has no iCloud sync or history,
-`SubscriptionStoreView(groupID:)` shows no plans, zoom transitions and the glass of iOS 26 do nothing, text renderers draw plain text, the
+`SubscriptionStoreView(groupID:)` shows only plans the app has asked for or the person has bought, zoom transitions and the glass of iOS 26 do nothing, text renderers draw plain text, the
 photo picker is always a sheet, map features cannot be selected, and there are no function plots.
