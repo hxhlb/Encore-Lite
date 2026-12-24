@@ -108,7 +108,7 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(jailbreak, patcher, installer, launch, data):
+def components(jailbreak, patcher, installer, launch, store, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
     _number, root, embeds, system = jailbreak
     build = ROOT / 'build'
@@ -136,11 +136,13 @@ def components(jailbreak, patcher, installer, launch, data):
         TWEAKS + 'EncoreUIKit16.dylib': build / 'uikit/EncoreUIKit16.dylib',
         TWEAKS + 'EncoreInstaller.dylib': installer,
         TWEAKS + 'EncoreLaunch.dylib': launch,
+        TWEAKS + 'EncoreStore.dylib': store,
     }
     texts = {
         TWEAKS + 'EncoreUIKit16.plist': ROOT / 'shims/uikit/EncoreUIKit16.plist',
         TWEAKS + 'EncoreInstaller.plist': HERE / 'installer/EncoreInstaller.plist',
         TWEAKS + 'EncoreLaunch.plist': HERE / 'launch/EncoreLaunch.plist',
+        TWEAKS + 'EncoreStore.plist': HERE / 'store/EncoreStore.plist',
         'usr/share/doc/encore-lite/LICENSE': ROOT / 'LICENSE',
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
         'usr/share/doc/encore-lite/ipadecrypt-LICENSE': ROOT / 'third_party/ipadecrypt-helper/LICENSE',
@@ -222,10 +224,10 @@ def main():
                             entitlements=HERE / 'patcher/entitlements.plist'),
                 *(pool.submit(device, [HERE / folder / (name + '.m')], '%s/%s.dylib' % (architecture, name), '-dynamiclib', '-install_name',
                               '%s/%s%s.dylib' % (root, TWEAKS, name), architectures=('arm64', 'arm64e'))
-                  for folder, name in (('installer', 'EncoreInstaller'), ('launch', 'EncoreLaunch'))))
+                  for folder, name in (('installer', 'EncoreInstaller'), ('launch', 'EncoreLaunch'), ('store', 'EncoreStore'))))
         host.result()
-        for architecture, (patcher, installer, launch) in built.items():
-            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), data)
+        for architecture, (patcher, installer, launch, store) in built.items():
+            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), data)
             out = package(architecture, files)
             print('%s: %d files, %.1f MB' % (out, len(files), out.stat().st_size / 1e6))
 

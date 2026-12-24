@@ -2,12 +2,40 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- read the daemon's root-owned logs and state, and write the kill switch in /var/tmp -->
+  <!-- Installed in /Applications, but WebKit's out-of-process helpers only launch for an app on the container sandbox profile. -->
   <key>platform-application</key>
   <true/>
-  <key>com.apple.private.security.no-sandbox</key>
+  <key>com.apple.security.app-sandbox</key>
   <true/>
-  <key>com.apple.private.security.no-container</key>
+  <key>com.apple.security.network.client</key>
   <true/>
+  <!-- The daemon's root-owned logs and state, the kill switch in /var/tmp, adapted app Info.plists, and crash reports. -->
+  <key>com.apple.security.exception.files.absolute-path.read-write</key>
+  <array>
+    <string>/private/var/tmp/</string>
+    <string>/var/log/</string>
+    <string>/var/lib/</string>
+    <string>/var/root/Library/encore-lite/</string>
+    <string>/var/jb/var/log/</string>
+    <string>/var/jb/var/lib/</string>
+  </array>
+  <key>com.apple.security.exception.files.absolute-path.read-only</key>
+  <array>
+    <string>/Applications/</string>
+    <string>/var/containers/Bundle/Application/</string>
+    <string>/private/var/containers/Bundle/Application/</string>
+    <string>/private/var/mobile/Library/Logs/CrashReporter/</string>
+  </array>
+  <!-- WebKit's out-of-process helpers and IOSurface, as used by other jailbreak apps signed as platform applications. -->
+  <key>com.apple.security.exception.mach-lookup.global-name</key>
+  <array>
+    <string>com.apple.WebKit.WebContent</string>
+    <string>com.apple.WebKit.Networking</string>
+    <string>com.apple.WebKit.GPU</string>
+  </array>
+  <key>com.apple.security.iokit-user-client-class</key>
+  <array>
+    <string>IOSurfaceRootUserClient</string>
+  </array>
 </dict>
 </plist>

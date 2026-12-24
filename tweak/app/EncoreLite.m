@@ -11,8 +11,10 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <zlib.h>
+#import "DecryptDay.h"
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
+static NSString *const kDecryptDayOn = @"/private/var/tmp/encore-decryptday.on";
 
 // ---- jailbreak root ---------------------------------------------------------
 // The daemon logs and state sit under the jailbreak root: '' on rootful, /var/jb on rootless/RootHide.
@@ -32,6 +34,13 @@ static BOOL spoofingOn(void) { return access(kOffFile.fileSystemRepresentation, 
 static void setSpoofing(BOOL on) {
     if (on) unlink(kOffFile.fileSystemRepresentation);
     else { int fd = open(kOffFile.fileSystemRepresentation, O_CREAT | O_WRONLY, 0644); if (fd >= 0) close(fd); }
+}
+
+// ---- decrypt.day switch ----------------------------------------------------
+static BOOL decryptDayOn(void) { return access(kDecryptDayOn.fileSystemRepresentation, F_OK) == 0; }
+static void setDecryptDay(BOOL on) {
+    if (on) { int fd = open(kDecryptDayOn.fileSystemRepresentation, O_CREAT | O_WRONLY, 0644); if (fd >= 0) close(fd); }
+    else unlink(kDecryptDayOn.fileSystemRepresentation);
 }
 
 // ---- adapted-app records ----------------------------------------------------
@@ -151,12 +160,17 @@ static NSData *collectLogsZip(void) {
 
 // ---- view controller --------------------------------------------------------
 @interface EncoreVC : UIViewController <UITableViewDataSource>
+- (void)startDecryptDownload:(NSString *)appStoreID;
 @end
 @implementation EncoreVC {
     UISwitch *_toggle;
     UILabel *_toggleSub;
+    UISwitch *_ddToggle;
+    UILabel *_ddToggleSub;
     UITableView *_table;
     NSArray *_rows;
+    UILabel *_dlStatus;
+    DecryptDayDownloader *_decryptDownloader;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -209,6 +223,32 @@ static NSData *collectLogsZip(void) {
     [card addSubview:_toggleSub];
     [self updateToggleText];
 
+    // decrypt.day card
+    UIView *ddCard = [UIView new];
+    ddCard.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    ddCard.layer.cornerRadius = 12;
+    ddCard.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:ddCard];
+
+    UILabel *ddLabel = [UILabel new];
+    ddLabel.text = @"decrypt.day downloads";
+    ddLabel.font = [UIFont systemFontOfSize:17];
+    ddLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [ddCard addSubview:ddLabel];
+
+    _ddToggle = [UISwitch new];
+    _ddToggle.on = decryptDayOn();
+    [_ddToggle addTarget:self action:@selector(ddToggled) forControlEvents:UIControlEventValueChanged];
+    _ddToggle.translatesAutoresizingMaskIntoConstraints = NO;
+    [ddCard addSubview:_ddToggle];
+
+    _ddToggleSub = [UILabel new];
+    _ddToggleSub.font = [UIFont systemFontOfSize:13]; _ddToggleSub.textColor = UIColor.secondaryLabelColor;
+    _ddToggleSub.numberOfLines = 0;
+    _ddToggleSub.translatesAutoresizingMaskIntoConstraints = NO;
+    [ddCard addSubview:_ddToggleSub];
+    [self updateDDText];
+
     // Export button
     UIButton *exportBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [exportBtn setTitle:@"Export Logs…" forState:UIControlStateNormal];
@@ -256,12 +296,24 @@ static NSData *collectLogsZip(void) {
         [_toggleSub.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
         [_toggleSub.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
 
-        [exportBtn.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:16],
+        [ddCard.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:12],
+        [ddCard.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
+        [ddCard.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [ddLabel.topAnchor constraintEqualToAnchor:ddCard.topAnchor constant:14],
+        [ddLabel.leadingAnchor constraintEqualToAnchor:ddCard.leadingAnchor constant:16],
+        [_ddToggle.centerYAnchor constraintEqualToAnchor:ddLabel.centerYAnchor],
+        [_ddToggle.trailingAnchor constraintEqualToAnchor:ddCard.trailingAnchor constant:-16],
+        [_ddToggleSub.topAnchor constraintEqualToAnchor:ddLabel.bottomAnchor constant:8],
+        [_ddToggleSub.leadingAnchor constraintEqualToAnchor:ddCard.leadingAnchor constant:16],
+        [_ddToggleSub.trailingAnchor constraintEqualToAnchor:ddCard.trailingAnchor constant:-16],
+        [_ddToggleSub.bottomAnchor constraintEqualToAnchor:ddCard.bottomAnchor constant:-14],
+
+        [exportBtn.topAnchor constraintEqualToAnchor:ddCard.bottomAnchor constant:16],
         [exportBtn.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
         [exportBtn.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
         [exportBtn.heightAnchor constraintEqualToConstant:50],
 
-        [listHeader.topAnchor constraintEqualToAnchor:exportBtn.bottomAnchor constant:24],
+        [listHeader.topAnchor constraintEqualToAnchor:exportBtn.bottomAnchor constant:20],
         [listHeader.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:32],
         [_table.topAnchor constraintEqualToAnchor:listHeader.bottomAnchor constant:4],
         [_table.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
@@ -270,13 +322,56 @@ static NSData *collectLogsZip(void) {
     ]];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refresh]; }
-- (void)refresh { _rows = adaptedApps(); [_table reloadData]; _toggle.on = spoofingOn(); [self updateToggleText]; }
+- (void)refresh {
+    _rows = adaptedApps(); [_table reloadData];
+    _toggle.on = spoofingOn(); [self updateToggleText];
+    _ddToggle.on = decryptDayOn(); [self updateDDText];
+}
 - (void)updateToggleText {
     _toggleSub.text = spoofingOn()
         ? @"On: the phone reports iOS 18.7 so you can download apps that need iOS 17 or 18. Turn this off once you have them — it keeps the phone looking normal to Apple and stops apps updating to versions that need adapting."
         : @"Off: the phone reports its real iOS 16. You cannot download iOS 17/18 apps until you turn this back on.";
 }
 - (void)toggled { setSpoofing(_toggle.on); [self updateToggleText]; }
+- (void)updateDDText {
+    _ddToggleSub.text = decryptDayOn()
+        ? @"On: apps that need iOS 17 or 18 show GET* in the App Store. Tapping GET* downloads a pre-decrypted IPA from decrypt.day instead of going through Apple. Works with version spoofing off."
+        : @"Off: downloads go through the App Store normally. Turn this on to download incompatible apps from decrypt.day without spoofing.";
+}
+- (void)ddToggled { setDecryptDay(_ddToggle.on); [self updateDDText]; }
+- (void)startDecryptDownload:(NSString *)input {
+    NSString *s = [input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"id([0-9]{6,})" options:0 error:nil];
+    NSTextCheckingResult *m = [re firstMatchInString:s options:0 range:NSMakeRange(0, s.length)];
+    NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
+    if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
+    if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
+    if (_decryptDownloader) return;
+    UIWindow *host = self.view.window;
+    if (!host) return;
+    _dlStatus = [UILabel new];
+    _dlStatus.font = [UIFont systemFontOfSize:13];
+    _dlStatus.textColor = UIColor.secondaryLabelColor;
+    _dlStatus.numberOfLines = 0;
+    _dlStatus.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_dlStatus];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_dlStatus.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-8],
+        [_dlStatus.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
+        [_dlStatus.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-20],
+    ]];
+    _dlStatus.text = @"Starting decrypt.day download…";
+    DecryptDayDownloader *dl = [DecryptDayDownloader new];
+    _decryptDownloader = dl;
+    [dl downloadApp:appID inHost:host progress:^(NSString *message) {
+        self->_dlStatus.text = message;
+    } completion:^(NSString *status, NSString *path, NSString *error) {
+        self->_decryptDownloader = nil;
+        self->_dlStatus.textColor = error ? UIColor.systemRedColor : UIColor.systemGreenColor;
+        self->_dlStatus.text = status;
+    }];
+}
 - (void)exportTapped:(UIButton *)sender {
     NSData *zip = collectLogsZip();
     NSDateFormatter *df = [NSDateFormatter new]; df.dateFormat = @"yyyy-MM-dd-HHmm";
@@ -311,6 +406,24 @@ static NSData *collectLogsZip(void) {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:[EncoreVC new]];
     [self.window makeKeyAndVisible];
+    NSURL *launchURL = o[UIApplicationLaunchOptionsURLKey];
+    if (launchURL) dispatch_async(dispatch_get_main_queue(), ^{ [self application:app openURL:launchURL options:@{}]; });
+    return YES;
+}
+- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {
+    if ([url.scheme.lowercaseString isEqualToString:@"encorelite"] && [url.host.lowercaseString isEqualToString:@"decrypt"]) {
+        NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+        NSString *value = nil;
+        for (NSURLQueryItem *item in comp.queryItems) {
+            if ([item.name isEqualToString:@"id"] || [item.name isEqualToString:@"app"]) value = item.value;
+        }
+        if (!value.length) value = [url.path stringByRemovingPercentEncoding];
+        UIViewController *root = self.window.rootViewController;
+        if ([root isKindOfClass:UINavigationController.class]) root = ((UINavigationController *)root).topViewController;
+        if ([root isKindOfClass:EncoreVC.class] && value.length) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [(EncoreVC *)root startDecryptDownload:value]; });
+        }
+    }
     return YES;
 }
 @end
