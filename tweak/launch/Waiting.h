@@ -7,6 +7,7 @@
 // Written by encore-patch (publish in patcher/main.mm): the paths of the apps it will not adapt now, because the user restored them
 // or adapting them failed. Without the file nothing is held back.
 #define ENCORE_LAUNCH_STATE @"/private/var/tmp/encore-launch.plist"
+#define ENCORE_LAUNCH_MARKS @"/private/var/tmp/encore-decrypted"
 
 // Is the program as the App Store delivered it? encore-patch replaces it last, so this also tells when it has finished.
 static BOOL encoreEncrypted(NSString *program) {
@@ -28,7 +29,7 @@ static BOOL encoreEncrypted(NSString *program) {
     return NO;
 }
 
-static BOOL encoreWaits(NSString *app, NSString *state) {
+static BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {
     if (![app containsString:@"/containers/Bundle/Application/"]) return NO;
     NSArray *left = [NSDictionary dictionaryWithContentsOfFile:state][@"left"];
     if (![left isKindOfClass:NSArray.class]) return NO;
@@ -37,6 +38,11 @@ static BOOL encoreWaits(NSString *app, NSString *state) {
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
     NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
-    if (minimum.intValue < 17 || minimum.intValue >= 26 || [identifier hasPrefix:@"com.apple."]) return NO;     // as in automaticPass
-    return encoreEncrypted([app stringByAppendingPathComponent:program]);
+    if (minimum.intValue >= 26 || [identifier hasPrefix:@"com.apple."]) return NO;      // as in automaticPass
+    BOOL encrypted = encoreEncrypted([app stringByAppendingPathComponent:program]);
+    // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
+    // The mark names the copy that is being replaced, if there is one.
+    NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
+    if (!encrypted && replaced && ![plain(replaced) isEqual:plain(app)]) return YES;
+    return encrypted && minimum.intValue >= 17;
 }

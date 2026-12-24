@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <zlib.h>
 #import "DecryptDay.h"
+#import "Install.h"
+#include <objc/message.h>
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
 static NSString *const kDecryptDayOn = @"/private/var/tmp/encore-decryptday.on";
@@ -160,7 +162,7 @@ static NSData *collectLogsZip(void) {
 
 // ---- decrypt.day download screen --------------------------------------------
 @interface DownloadVC : UIViewController
-- (void)start:(NSString *)appID;
+- (void)start:(NSString *)appID name:(NSString *)name;       // `name`: what the App Store calls the app
 @end
 @implementation DownloadVC {
     UIButton *_close;
@@ -168,6 +170,7 @@ static NSData *collectLogsZip(void) {
     UIImageView *_result;
     UILabel *_status;
     DecryptDayDownloader *_downloader;
+    BOOL _installing;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -204,8 +207,10 @@ static NSData *collectLogsZip(void) {
         [_status.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-32],
     ]];
 }
-- (void)start:(NSString *)appID {
+- (void)start:(NSString *)appID name:(NSString *)name {
+    if (_installing) return;
     [_downloader cancel];
+    _close.hidden = NO;
     _result.image = nil;
     [_spinner startAnimating];
     [_close setTitle:@"Cancel" forState:UIControlStateNormal];
@@ -217,8 +222,32 @@ static NSData *collectLogsZip(void) {
         typeof(self) me = weakSelf;
         if (me && me->_spinner.animating) me->_status.text = message;
     } completion:^(NSString *status, NSString *path, NSString *error) {
-        [weakSelf finish:status failed:error != nil];
+        if (error) [weakSelf finish:status failed:YES];
+        else [weakSelf install:path appID:appID name:name];
     }];
+}
+- (void)install:(NSString *)path appID:(NSString *)appID name:(NSString *)name {
+    _installing = YES;
+    _close.hidden = YES;                    // iOS cannot stop an installation halfway
+    UIApplication *app = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithExpirationHandler:^{ [app endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }];
+    EncoreInstallIPA(path, [appID stringByReplacingOccurrencesOfString:@"id" withString:@""], name, stateDir(), ^(NSString *message) {
+        self->_status.text = message;
+    }, ^(NSString *error) {
+        self->_installing = NO;
+        self->_close.hidden = NO;
+        if (error) [self finish:error failed:YES];
+        else [self returnToStore];
+        if (task != UIBackgroundTaskInvalid) [app endBackgroundTask:task];
+    });
+}
+// The App Store is still on the page the download was started from.
+- (void)returnToStore {
+    BOOL inFront = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    [self dismissViewControllerAnimated:!inFront completion:nil];
+    if (!inFront) return;                   // the user is elsewhere by now
+    id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
+    ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, NSSelectorFromString(@"openApplicationWithBundleID:"), @"com.apple.AppStore");
 }
 - (void)finish:(NSString *)status failed:(BOOL)failed {
     [_spinner stopAnimating];
@@ -236,7 +265,7 @@ static NSData *collectLogsZip(void) {
 
 // ---- view controller --------------------------------------------------------
 @interface EncoreVC : UIViewController <UITableViewDataSource>
-- (void)startDecryptDownload:(NSString *)appStoreID;
+- (void)startDecryptDownload:(NSString *)appStoreID name:(NSString *)name;
 @end
 @implementation EncoreVC {
     UISwitch *_toggle;
@@ -410,21 +439,21 @@ static NSData *collectLogsZip(void) {
 - (void)toggled { setSpoofing(_toggle.on); [self updateToggleText]; }
 - (void)updateDDText {
     _ddToggleSub.text = decryptDayOn()
-        ? @"On: apps that need iOS 17 or 18 show GET* in the App Store. Tapping GET* downloads a pre-decrypted IPA from decrypt.day instead of going through Apple. Works with version spoofing off."
+        ? @"On: apps that need iOS 17 or 18 show GET* in the App Store. Tapping GET* downloads and installs a decrypted copy from decrypt.day instead of going through Apple. Works with version spoofing off."
         : @"Off: downloads go through the App Store normally. Turn this on to download incompatible apps from decrypt.day without spoofing.";
 }
 - (void)ddToggled { setDecryptDay(_ddToggle.on); [self updateDDText]; }
-- (void)startDecryptDownload:(NSString *)input {
+- (void)startDecryptDownload:(NSString *)input name:(NSString *)name {
     NSString *s = [input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"id([0-9]{6,})" options:0 error:nil];
     NSTextCheckingResult *m = [re firstMatchInString:s options:0 range:NSMakeRange(0, s.length)];
     NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
     if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
     if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
-    if (_download.presentingViewController) { [_download start:appID]; return; }
+    if (_download.presentingViewController) { [_download start:appID name:name]; return; }
     DownloadVC *download = _download = [DownloadVC new];
     download.modalPresentationStyle = UIModalPresentationFullScreen;
-    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID]; }]; };
+    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID name:name]; }]; };
     if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:present];
     else present();
 }
@@ -468,15 +497,16 @@ static NSData *collectLogsZip(void) {
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {
     if ([url.scheme.lowercaseString isEqualToString:@"encorelite"] && [url.host.lowercaseString isEqualToString:@"decrypt"]) {
         NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
-        NSString *value = nil;
+        NSString *value = nil, *name = nil;
         for (NSURLQueryItem *item in comp.queryItems) {
             if ([item.name isEqualToString:@"id"] || [item.name isEqualToString:@"app"]) value = item.value;
+            if ([item.name isEqualToString:@"name"]) name = item.value;
         }
         if (!value.length) value = [url.path stringByRemovingPercentEncoding];
         UIViewController *root = self.window.rootViewController;
         if ([root isKindOfClass:UINavigationController.class]) root = ((UINavigationController *)root).topViewController;
         if ([root isKindOfClass:EncoreVC.class] && value.length) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [(EncoreVC *)root startDecryptDownload:value]; });
+            dispatch_async(dispatch_get_main_queue(), ^{ [(EncoreVC *)root startDecryptDownload:value name:name]; });
         }
     }
     return YES;

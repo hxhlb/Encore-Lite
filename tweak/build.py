@@ -226,7 +226,7 @@ def main():
                             entitlements=HERE / 'patcher/entitlements.plist'),
                 *(pool.submit(device, [HERE / folder / (name + '.m')], '%s/%s.dylib' % (architecture, name), '-dynamiclib', '-install_name',
                               '%s/%s%s.dylib' % (root, TWEAKS, name), *more, architectures=('arm64', 'arm64e'))
-                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('store', 'EncoreStore', UIKIT))))
+                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('store', 'EncoreStore', (*UIKIT, '-framework', 'QuartzCore')))))
         host.result()
         for architecture, (patcher, installer, launch, store) in built.items():
             files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), data)

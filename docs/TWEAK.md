@@ -97,3 +97,14 @@ the other, and these have to pass:
 - `scripts/compat_check.py lost OLD.dylib`: no name an earlier release gave apps is gone.
 
 An Apple Watch app inside an app is left alone by both.
+
+## Apps from decrypt.day (0.4.0)
+
+With the switch in the control app on and the version spoof off, the App Store's GET buttons read `GET*` and open the control app, which
+downloads the app from decrypt.day and installs it with iOS's own installer (`tweak/app/Install.m`). It passes the App Store id and name on,
+so the App Store shows OPEN by itself. Such an app is not encrypted, and its signatures do not fit the decrypted code. The control app
+therefore leaves a mark in `/private/var/tmp/encore-decrypted`, named after the bundle identifier; encore-patch signs the marked app again,
+adapts it if it needs iOS 17 or 18, and removes the mark. Until then EncoreLaunch holds the app back.
+
+EncoreStore also corrects buttons with both switches off: an app installed without App Store metadata has a download button there, though it
+is on the phone. It is recognized by its bundle identifier, whose current App Store name comes from Apple's lookup service.

@@ -100,7 +100,8 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     _loadedDL = NO;
     _downloadStarted = NO;
     _pollCount = 0;
-    _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
+    // Each download starts without cookies and cache: a leftover of an earlier one cannot break it.
+    _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
     dlog(@"start app id=%@", _appStoreID);
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -121,6 +122,12 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
         dlog(@"app page http=%ld len=%lu err=%@", (long)h.statusCode, (unsigned long)data.length, err ?: @"none");
         if (err || !html.length) {
             dispatch_async(dispatch_get_main_queue(), ^{ [self fail:[NSString stringWithFormat:@"App page fetch failed: %@", err.localizedDescription ?: @"empty"]]; });
+            return;
+        }
+        if (h.statusCode != 200) {
+            NSString *reason = h.statusCode == 403 ? @"decrypt.day refused this connection (403). That can happen on a VPN or a shared network: try another one, or try again later."
+                : h.statusCode == 404 ? @"decrypt.day does not have this app." : [NSString stringWithFormat:@"decrypt.day answered with an error (%ld). Try again later.", (long)h.statusCode];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self fail:reason]; });
             return;
         }
         NSString *appID = nil, *ver = nil;
@@ -236,7 +243,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     if (_finished) return;
     [self report:@"Loading decrypt.day download page…"];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
-    config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+    config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
     config.preferences.javaScriptCanOpenWindowsAutomatically = YES;
     WKUserContentController *ucc = [WKUserContentController new];
     [ucc addScriptMessageHandler:self name:@"encore"];
@@ -447,7 +454,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     req.timeoutInterval = 60;
     [req setValue:kDecryptUA forHTTPHeaderField:@"User-Agent"];
     [req setValue:_referer forHTTPHeaderField:@"Referer"];
-    [[_session downloadTaskWithRequest:req completionHandler:^(NSURL *location, NSURLResponse *resp, NSError *err) {
+    NSURLSessionDownloadTask *task = [_session downloadTaskWithRequest:req completionHandler:^(NSURL *location, NSURLResponse *resp, NSError *err) {
         NSHTTPURLResponse *h = (NSHTTPURLResponse *)resp;
         long status = [h isKindOfClass:NSHTTPURLResponse.class] ? (long)h.statusCode : 0;
         NSString *quota = [h isKindOfClass:NSHTTPURLResponse.class] ? (h.allHeaderFields[@"x-quota-exceeded"] ?: h.allHeaderFields[@"X-Quota-Exceeded"]) : nil;
@@ -456,8 +463,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
             dispatch_async(dispatch_get_main_queue(), ^{ [self fail:[NSString stringWithFormat:@"Download failed: %@", err.localizedDescription ?: @"network error"]]; });
             return;
         }
-        NSData *head = [NSData dataWithContentsOfFile:location.path options:0 error:nil];
-        if (head.length > 4096) head = [head subdataWithRange:NSMakeRange(0, 4096)];
+        NSData *head = [[NSFileHandle fileHandleForReadingAtPath:location.path] readDataOfLength:4096];
         BOOL isZip = head.length >= 4 && memcmp(head.bytes, "PK\x03\x04", 4) == 0;
         NSNumber *size = [[NSFileManager.defaultManager attributesOfItemAtPath:location.path error:nil] objectForKey:NSFileSize];
         dlog(@"downloaded bytes=%@ zip=%d head=%.160@", size, isZip, head ? [[NSString alloc] initWithData:[head subdataWithRange:NSMakeRange(0, MIN(head.length, 160))] encoding:NSISOLatin1StringEncoding] : @"");
@@ -483,7 +489,14 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
             dlog(@"download not IPA: %@", reason);
             dispatch_async(dispatch_get_main_queue(), ^{ [self fail:reason]; });
         }
-    }] resume];
+    }];
+    [task resume];
+    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+        if (self->_finished || task.state != NSURLSessionTaskStateRunning) { [timer invalidate]; return; }
+        int64_t total = task.countOfBytesExpectedToReceive, done = task.countOfBytesReceived;
+        if (total > 0 && self->_progress) self->_progress([NSString stringWithFormat:@"Downloading… %d%% of %@", (int)(done * 100 / total),
+            [NSByteCountFormatter stringFromByteCount:total countStyle:NSByteCountFormatterCountStyleFile]]);
+    }];
 }
 
 - (void)report:(NSString *)message {

@@ -48,14 +48,14 @@ static void explain(NSString *name, NSString *app) {
         // It would stay until someone taps OK: take it away when the app is ready.
         timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
         dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 4);
-        dispatch_source_set_event_handler(timer, ^{ @autoreleasepool { if (!encoreWaits(app, ENCORE_LAUNCH_STATE)) dismiss(); } });
+        dispatch_source_set_event_handler(timer, ^{ @autoreleasepool { if (!encoreWaits(app, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS)) dismiss(); } });
         dispatch_resume(timer);
     });
 }
 
 static BOOL held(id application) {
     NSURL *url = get(application, "bundleURL");
-    if (![url isKindOfClass:NSURL.class] || !encoreWaits(url.path, ENCORE_LAUNCH_STATE)) return NO;
+    if (![url isKindOfClass:NSURL.class] || !encoreWaits(url.path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS)) return NO;
     NSString *name = get(application, "displayName");
     explain([name isKindOfClass:NSString.class] && name.length ? name : url.lastPathComponent.stringByDeletingPathExtension, url.path);
     return YES;

@@ -1,7 +1,8 @@
 // EncoreStore: show GET* in the App Store and redirect downloads to decrypt.day.
 //
-// Active when /private/var/tmp/encore-decryptday.on exists and the version spoof is off. Buttons that would download an app
-// read GET* and open the Encore Lite app; apps that are on the phone read OPEN, also where the App Store offers a redownload.
+// Apps that are on the phone read OPEN and open, also where the App Store offers a download: it does so for apps that need a newer
+// iOS than the phone reports. When /private/var/tmp/encore-decryptday.on exists and the version spoof is off, the buttons that would
+// download an app read GET* and open the Encore Lite app.
 //
 // OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
 #import <Foundation/Foundation.h>
@@ -21,29 +22,58 @@ static BOOL active(void) {
 
 // ---- installed apps ----
 
-// App Store name -> bundle identifier. The store name ("Claude by Anthropic") often differs from the one on the Home Screen
-// ("Claude"); iTunesMetadata.plist next to the app has it. Apps installed without that file go by their own name.
+// App Store name -> bundle identifier, from iOS's own list: the App Store's sandbox hides the apps' folders on some phones. The store
+// name ("Claude by Anthropic") often differs from the one on the Home Screen ("Claude"). Apps installed without it go by their own.
 static NSDictionary<NSString *, NSString *> *installedApps;
 
+static NSString *textOf(id object, const char *name) {
+    SEL s = sel_registerName(name);
+    id value = [object respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(object, s) : nil;
+    return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+}
+
+// An app installed by other means has no store name, and developers change theirs: ask for the current names, once for each app.
+static NSMutableDictionary<NSString *, NSString *> *currentNames;        // main thread only; empty while asked for or unknown
+static void refresh(void);
+
+static void askForNames(NSArray<NSString *> *items) {
+    NSString *country = [NSLocale.currentLocale objectForKey:NSLocaleCountryCode] ?: @"US";
+    for (NSUInteger at = 0; at < items.count; at += 100) {
+        NSArray *some = [items subarrayWithRange:NSMakeRange(at, MIN(100, items.count - at))];
+        for (NSString *item in some) currentNames[item] = @"";
+        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?bundleId=%@&country=%@&entity=software&limit=200", [some componentsJoinedByString:@","], country]];
+        [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            NSArray *results = [json isKindOfClass:NSDictionary.class] ? json[@"results"] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (![results isKindOfClass:NSArray.class]) { [currentNames removeObjectsForKeys:some]; return; }      // no network: next time
+                for (NSDictionary *app in results)
+                    if ([app[@"trackName"] isKindOfClass:NSString.class] && [app[@"bundleId"] isKindOfClass:NSString.class]) currentNames[app[@"bundleId"]] = app[@"trackName"];
+                refresh();
+            });
+        }] resume];
+    }
+}
+
 static void readInstalledApps(void) {
+    if (!currentNames) currentNames = [NSMutableDictionary dictionary];
+    NSMutableArray *unknown = [NSMutableArray array];
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *base = @"/private/var/containers/Bundle/Application";
-    NSUInteger fromStore = 0;
-    for (NSString *uuid in [fm contentsOfDirectoryAtPath:base error:nil]) {
-        NSString *folder = [base stringByAppendingPathComponent:uuid];
-        for (NSString *app in [fm contentsOfDirectoryAtPath:folder error:nil]) {
-            if (![app hasSuffix:@".app"]) continue;
-            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[[folder stringByAppendingPathComponent:app] stringByAppendingPathComponent:@"Info.plist"]];
-            NSDictionary *meta = [NSDictionary dictionaryWithContentsOfFile:[folder stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
-            NSString *identifier = info[@"CFBundleIdentifier"], *name = meta[@"itemName"];
-            if (name) fromStore++;
-            else name = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"];
-            if ([identifier isKindOfClass:NSString.class] && [name isKindOfClass:NSString.class]) found[name] = identifier;
-        }
+    id workspace = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("LSApplicationWorkspace"), sel_registerName("defaultWorkspace"));
+    SEL all = sel_registerName("allInstalledApplications");
+    NSUInteger fromStore = 0, known = 0;
+    if ([workspace respondsToSelector:all]) for (id app in ((id (*)(id, SEL))objc_msgSend)(workspace, all)) {
+        NSString *identifier = textOf(app, "applicationIdentifier"), *name = textOf(app, "itemName");
+        if (name) fromStore++;
+        else name = textOf(app, "localizedName");
+        if (identifier && name && (textOf(app, "itemName") || !found[name])) found[name] = identifier;
+        if (!identifier || ![textOf(app, "applicationType") isEqual:@"User"]) continue;
+        if (!currentNames[identifier]) [unknown addObject:identifier];
+        else if (currentNames[identifier].length) { found[currentNames[identifier]] = identifier; known++; }
     }
     installedApps = found;
-    os_log(OS_LOG_DEFAULT, "EncoreStore: %lu installed apps, %lu with a store name", (unsigned long)found.count, (unsigned long)fromStore);
+    if (unknown.count) askForNames(unknown);
+    os_log(OS_LOG_DEFAULT, "EncoreStore: %lu names of installed apps, %lu from their installation, %lu current ones", (unsigned long)found.count, (unsigned long)fromStore, (unsigned long)known);
 }
 
 // ---- adam ID extraction ----
@@ -66,14 +96,20 @@ static NSString *appNameNearButton(UIView *button) {
     return nil;
 }
 
+static NSString *escaped(NSString *s) {
+    NSMutableCharacterSet *plain = [NSCharacterSet.alphanumericCharacterSet mutableCopy];
+    [plain formIntersectionWithCharacterSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 128)]];
+    return [s stringByAddingPercentEncodingWithAllowedCharacters:plain];
+}
+
 static NSString *adamIDForAppName(NSString *name) {
     if (!name.length) return nil;
     @synchronized (nameToAdamID()) {
         NSString *cached = nameToAdamID()[name];
         if (cached) return [cached isEqualToString:@""] ? nil : cached;
     }
-    NSString *encoded = [name stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet];
-    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/search?term=%@&entity=software&limit=1&country=us", encoded]];
+    NSString *country = [NSLocale.currentLocale objectForKey:NSLocaleCountryCode] ?: @"US";
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/search?term=%@&entity=software&limit=25&country=%@", escaped(name), country]];
     NSURLRequest *req = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReturnCacheDataElseLoad timeoutInterval:8];
     __block NSData *data = nil;
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
@@ -85,12 +121,14 @@ static NSString *adamIDForAppName(NSString *name) {
     if (data.length) {
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         NSArray *results = [json isKindOfClass:NSDictionary.class] ? json[@"results"] : nil;
-        if ([results isKindOfClass:NSArray.class] && results.count) {
-            id tid = results[0][@"trackId"];
-            if (tid) adamId = [NSString stringWithFormat:@"%@", tid];
+        // Only the app itself: the first result can be another one, and it would be installed.
+        if ([results isKindOfClass:NSArray.class]) for (NSDictionary *app in results) {
+            if (![app[@"trackName"] isKindOfClass:NSString.class] || [app[@"trackName"] caseInsensitiveCompare:name] != NSOrderedSame) continue;
+            adamId = [NSString stringWithFormat:@"%@", app[@"trackId"]];
+            break;
         }
     }
-    @synchronized (nameToAdamID()) { nameToAdamID()[name] = adamId; }
+    if (data.length) @synchronized (nameToAdamID()) { nameToAdamID()[name] = adamId; }
     return adamId.length ? adamId : nil;
 }
 
@@ -104,6 +142,7 @@ static NSString *const kGet = @"GET*", *const kOpen = @"OPEN";
 @property (nonatomic, strong) UILabel *overlay;
 @property (nonatomic, strong) UIImageView *cloud;
 @property (nonatomic, copy) NSString *openIdentifier;
+@property (nonatomic, copy) NSString *shown, *original, *name;       // the title written here, the App Store's own, and for which app
 @end
 
 @implementation EncoreStoreButton
@@ -118,10 +157,21 @@ static NSString *const kGet = @"GET*", *const kOpen = @"OPEN";
     os_log(OS_LOG_DEFAULT, "EncoreStore: tap app='%{public}@'", name ?: @"(nil)");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *adamID = adamIDForAppName(name);
-        if (!adamID) { os_log(OS_LOG_DEFAULT, "EncoreStore: no adam ID for '%{public}@'", name ?: @"?"); return; }
+        if (!adamID) {
+            os_log(OS_LOG_DEFAULT, "EncoreStore: no adam ID for '%{public}@'", name ?: @"?");
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Encore Lite" message:@"This app could not be looked up. Try again, or open its own page first."
+                                                                        preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                UIViewController *top = self.button.window.rootViewController;
+                while (top.presentedViewController) top = top.presentedViewController;
+                [top presentViewController:alert animated:YES completion:nil];
+            });
+            return;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             os_log(OS_LOG_DEFAULT, "EncoreStore: decrypt.day id%{public}@", adamID);
-            NSURL *url = [NSURL URLWithString:[@"encorelite://decrypt?id=id" stringByAppendingString:adamID]];
+            NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"encorelite://decrypt?id=id%@&name=%@", adamID, escaped(name)]];
             [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
         });
     });
@@ -142,7 +192,7 @@ static EncoreStoreButton *stateOf(UIView *button, BOOL create) {
 // Buttons are reused for other apps, so each layout starts from what the App Store itself shows.
 static void restore(EncoreStoreButton *state) {
     state.overlay.hidden = YES;
-    state.cloud.hidden = NO;
+    state.cloud.layer.mask = nil;
     state.cloud = nil;
     state.tap.enabled = NO;
     state.openIdentifier = nil;
@@ -157,13 +207,14 @@ static UILabel *titleOf(UIView *button) {
 
 static UIImageView *cloudOf(UIView *button) {
     for (UIView *sub in button.subviews)
-        if ([sub isKindOfClass:UIImageView.class] && !sub.hidden && sub.frame.size.width > 0) return (UIImageView *)sub;
+        if ([sub isKindOfClass:UIImageView.class] && !sub.hidden && sub.alpha > 0 && sub.frame.size.width > 0) return (UIImageView *)sub;
     return nil;
 }
 
 static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIImageView *cloud) {
     UIView *button = state.button;
     if (title) {
+        state.shown = text;
         if (![title.text isEqualToString:text]) title.text = text;
     } else {
         if (!state.overlay) {
@@ -181,7 +232,7 @@ static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIIma
         state.overlay.text = text;
         state.overlay.hidden = NO;
         state.cloud = cloud;
-        cloud.hidden = YES;
+        cloud.layer.mask = [CALayer layer];     // an empty mask: `hidden` is the App Store's, which changes it when the app's state changes
     }
     if (!state.tap) {
         state.tap = [[UITapGestureRecognizer alloc] initWithTarget:state action:@selector(handleTap:)];
@@ -195,31 +246,45 @@ static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIIma
     state.tap.enabled = YES;
 }
 
+static NSHashTable<UIView *> *buttons;       // those laid out so far
+static void refresh(void) {
+    readInstalledApps();                    // a name lookup that ends calls this again, with nothing left to ask for
+    for (UIView *button in buttons.allObjects) [button setNeedsLayout];
+}
+
 static IMP origLayout;
 static void hookedLayout(UIView *self, SEL _cmd) {
+    [buttons addObject:self];
     restore(stateOf(self, NO));
     ((void (*)(id, SEL))origLayout)(self, _cmd);
-    if (!active()) return;
-
     UILabel *title = titleOf(self);
     UIImageView *cloud = title ? nil : cloudOf(self);
-    NSString *text = title.text;
+    NSString *text = title.text, *name = appNameNearButton(self);
+    // Laid out again without a new title from the App Store: it still means what it said before it was replaced here.
+    EncoreStoreButton *before = stateOf(self, NO);
+    if (before.shown && [text isEqualToString:before.shown] && (name == before.name || [name isEqualToString:before.name])) text = before.original;
     BOOL download = cloud || [text isEqualToString:@"GET"] || [text isEqualToString:kGet];
+    NSString *identifier = name ? installedApps[name] : nil;
+    static NSMutableDictionary *logged;                         // app -> its last state
+    if (!logged) logged = [NSMutableDictionary dictionary];
+    NSString *line = [NSString stringWithFormat:@"store=%@ installed=%@", cloud ? @"cloud" : text, identifier];
+    if (name && ![logged[name] isEqual:line]) { logged[name] = line; os_log(OS_LOG_DEFAULT, "EncoreStore: '%{public}@' %{public}@", name, line); }
     if (!download && ![text isEqualToString:@"UPDATE"]) return;
 
-    NSString *name = appNameNearButton(self), *identifier = name ? installedApps[name] : nil;
-    static NSMutableSet *logged;
-    if (!logged) logged = [NSMutableSet set];
-    NSString *line = [NSString stringWithFormat:@"'%@' store=%@ installed=%@", name, cloud ? @"cloud" : text, identifier];
-    if (![logged containsObject:line]) { [logged addObject:line]; os_log(OS_LOG_DEFAULT, "EncoreStore: %{public}@", line); }
-
+    if (!identifier && !active()) {         // the App Store's own business
+        if (before.shown && [title.text isEqualToString:before.shown]) title.text = text;
+        before.shown = nil;
+        return;
+    }
+    EncoreStoreButton *state = stateOf(self, YES);
+    state.original = text;
+    state.name = name;
     if (identifier && download) {
-        EncoreStoreButton *state = stateOf(self, YES);
         show(state, kOpen, title, cloud);
         state.openIdentifier = identifier;
     } else if (download || [text isEqualToString:@"UPDATE"]) {
         if (identifier) return;                 // a real update of an installed app
-        show(stateOf(self, YES), kGet, title, cloud);
+        show(state, kGet, title, cloud);
     }
 }
 
@@ -228,9 +293,10 @@ __attribute__((constructor)) static void start(void) {
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         Class offer = objc_getClass("_TtC8AppStore11OfferButton");
         if (!offer) { os_log(OS_LOG_DEFAULT, "EncoreStore: OfferButton class not found"); return; }
+        buttons = [NSHashTable weakObjectsHashTable];
         readInstalledApps();
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *note) { readInstalledApps(); }];
+                                                    usingBlock:^(NSNotification *note) { refresh(); }];
         Method lay = class_getInstanceMethod(offer, @selector(layoutSubviews));
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
         os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", active(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));

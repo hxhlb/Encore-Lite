@@ -44,6 +44,15 @@
     <string>com.apple.WebKit.WebContent</string>
     <string>com.apple.WebKit.Networking</string>
     <string>com.apple.WebKit.GPU</string>
+    <string>com.apple.mobile.installd</string>
+    <string>com.apple.lsd.modifydb</string>
+  </array>
+  <!-- Installing what was downloaded (Install.m). -->
+  <key>com.apple.private.mobileinstall.allowedSPI</key>
+  <array>
+    <string>Install</string>
+    <string>InstallForLaunchServices</string>
+    <string>InstallLocalProvisioned</string>
   </array>
   <key>com.apple.security.iokit-user-client-class</key>
   <array>
