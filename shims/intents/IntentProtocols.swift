@@ -58,3 +58,16 @@ public protocol AudioPlaybackIntent: SystemIntent {}
 public protocol ControlConfigurationIntent: AppIntent {
     associatedtype NeverResult where NeverResult == Never
 }
+
+// iOS 18 lock-screen / Control Center camera capture. Halide uses it as a baseline feature at launch,
+// so the protocol, its conformance and the two extension methods have to exist; here they are no-ops
+// (no app context on iOS 16).
+public protocol CameraCaptureIntent: SystemIntent {
+    associatedtype AppContext: Decodable, Encodable
+}
+extension CameraCaptureIntent {
+    public static var appContext: AppContext? {
+        get async { nil }
+    }
+    public static func updateAppContext(_ appContext: AppContext?) async throws {}
+}

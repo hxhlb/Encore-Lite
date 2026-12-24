@@ -51,6 +51,7 @@ _encore_async_stub:
     b.ne 0b
     mov x0, #0             // nil / zero result for callees that return it in registers
     mov x1, #0
+    mov x20, #0            // some async callees deliver the direct result in x20 (callee-saved); nil it too
     ldr x16, [x22, #8]    // context->ResumeParent
     br x16                 // tail-call it with x22 unchanged
 
