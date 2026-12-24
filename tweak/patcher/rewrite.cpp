@@ -345,6 +345,11 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         e.name = replacement; forced.insert(e.name);
     }
 
+    // Base names of async function pointers (...Tu). A missing one left NULL crashes the caller
+    // before any feature guard, so both it and the function it names go to a generic nil stub.
+    std::set<std::string> tuBases;
+    for (auto &e : info.entries) if (ends(e.name, "Tu")) tuBases.insert(e.name.substr(0, e.name.size() - 2));
+
     auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };
     for (auto &e : info.entries) {
         if (!linked(e)) continue;
@@ -367,6 +372,20 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         if (overlay) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
         std::string moved = movedProvider(e);
         if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
+        // Async function pointer / its async function, missing on iOS 16: NULL is fatal (the caller reads the
+        // pointer's context size at offset 4 and tail-calls it), so point them at a generic nil-returning stub.
+        if (ends(n, "Tu") && inExports("_encore_async_fp_stub") && n.size() >= 21) {
+            const std::string rep = "_encore_async_fp_stub";
+            memset(data.data() + e.nameOffset, 0, e.name.size());
+            memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
+            e.name = rep; setOrdinal(data, e, compat); report.redirected++; continue;
+        }
+        if (tuBases.count(n) && inExports("_encore_async_stub") && n.size() >= 18) {
+            const std::string rep = "_encore_async_stub";
+            memset(data.data() + e.nameOffset, 0, e.name.size());
+            memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
+            e.name = rep; setOrdinal(data, e, compat); report.redirected++; continue;
+        }
         setWeak(data, e, true); report.weakened++;           // nothing provides it: NULL instead of stopping dyld
     }
 
