@@ -134,7 +134,8 @@ def compile_all(work, *, mobile=False, diagnostics=()):
             f'WIDGET_BINDING(widgetRef{i}, "{pair.split()[0]}")\n'
             for i, pair in enumerate(widget_names) if pair.strip()))
     run(['clang', *desktop, '-c', 'aliases.s', '-o', 'aliases.o'])
-    objects = [LOCAL / f if f.startswith('base/') else work / f for f in OBJECTS]
+    run(['clang', *desktop, '-c', SHIMS / 'subviews/Version.s', '-o', 'version.o'])
+    objects = [LOCAL / f if f.startswith('base/') else work / f for f in OBJECTS] + [work / 'version.o']
     reexports = [f'-Wl,-reexport_library,{BASE}/rx/libswift{lib}.tbd' for lib in ['Network', 'UIKit', 'CoreGraphics']]
     install_name = '/usr/lib/encorecompat.dylib'
     if mobile:
@@ -245,10 +246,21 @@ def compile_all(work, *, mobile=False, diagnostics=()):
                 and 'weak external' not in line]
         if flat:
             raise ValueError('Unbound mandatory mobile imports: ' + repr(flat))
+        absent = absent_imports(imports)
+        if absent:
+            raise ValueError('iOS 16 does not have: ' + repr(absent))
     weaken_flat_imports(result)
     run(['codesign', '-f', '-s', '-', result])
     run(['codesign', '-v', result])
     return result
+
+
+def absent_imports(listing):
+    """Mandatory imports that no iOS 16 library exports. One of them keeps every app from launching."""
+    known = set()
+    for tbd in (ROOT / 'build/sdk131/ios16_tbds').glob('*.tbd'):
+        known.update(re.findall(r'[\w$.]+', tbd.read_text()))
+    return [name for name in re.findall(r'\(undefined\) external (\S+) \(from ', listing) if name not in known]
 
 
 def weaken_flat_imports(path):

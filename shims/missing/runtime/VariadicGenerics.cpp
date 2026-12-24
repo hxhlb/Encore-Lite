@@ -21,3 +21,16 @@ int32_t swift::getResilientImmediateMembersOffset(const ClassDescriptor *descrip
     return result / sizeof(void *);
   __builtin_trap();
 }
+
+__attribute__((weak))
+ClassMetadataBounds swift::getResilientMetadataBounds(const ClassDescriptor *description) {
+  ClassMetadataBounds bounds;
+  auto &storedBounds = *description->ResilientMetadataBounds.get();
+  if (storedBounds.tryGet(bounds))
+    return bounds;
+  if (!description->isGeneric())
+    (void)description->getAccessFunction()(MetadataState::Abstract);
+  if (storedBounds.tryGet(bounds))
+    return bounds;
+  __builtin_trap();
+}

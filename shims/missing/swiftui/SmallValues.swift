@@ -48,6 +48,9 @@ extension TextField {
 }
 @available(iOS 18.0, *)
 extension TextField where Label == Text {
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil) {
+        self.init(text: text, selection: selection, prompt: prompt, axis: axis) { Text(titleKey) }
+    }
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text?, axis: Axis?) {
         self.init(text: text, selection: selection, prompt: prompt, axis: axis) { Text(title) }
     }

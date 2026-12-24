@@ -23,6 +23,7 @@
 #include "swift/ABI/Metadata.h"
 #include "swift/Runtime/Metadata.h"
 #include <dlfcn.h>
+#include <mach-o/getsect.h>
 #include <mach/mach.h>
 #include <pthread.h>
 #include <sched.h>
@@ -170,17 +171,13 @@ const TypeGenericContextDescriptorHeader &typeHeader(const TypeContextDescriptor
 
 pthread_mutex_t pageLock = PTHREAD_MUTEX_INITIALIZER;
 
-// Change the flags word of a descriptor or pattern, once: `change` returns false if there is nothing to do. It is
-// read-only image memory, often on a __TEXT page that also holds code, so the page must never lose execute permission
-// (other threads, or this one later, run on it): patch a private copy, give it the original protection, and remap it
-// over the page in one step.
-template <typename Flags, typename Change>
-void changeFlags(const Flags *flags, Change change) {
-  static_assert(sizeof(Flags) == 4, "one word");
-  pthread_mutex_lock(&pageLock);
-  Flags changed = *flags;
-  if (change(changed)) {
-    vm_address_t page = (vm_address_t)flags & ~(vm_address_t)(vm_page_size - 1), copy = 0, region = page;
+// Write over read-only image memory, often on a __TEXT page that also holds code, so the page must never lose execute
+// permission (other threads, or this one later, run on it): patch a private copy, give it the original protection, and
+// remap it over the page in one step. Call with pageLock held.
+void writeImage(const void *where, const void *bytes, size_t length) {
+  while (length) {
+    vm_address_t at = (vm_address_t)where, page = at & ~(vm_address_t)(vm_page_size - 1), copy = 0, region = page;
+    size_t part = page + vm_page_size - at < length ? page + vm_page_size - at : length;
     vm_size_t regionSize = 0;
     vm_region_basic_info_data_64_t info;
     mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
@@ -191,13 +188,82 @@ void changeFlags(const Flags *flags, Change change) {
         vm_allocate(mach_task_self(), &copy, vm_page_size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS)
       __builtin_trap();
     memcpy((void *)copy, (const void *)page, vm_page_size);
-    memcpy((void *)(copy + ((vm_address_t)flags - page)), &changed, sizeof changed);
+    memcpy((void *)(copy + (at - page)), bytes, part);
     vm_address_t target = page;
     if (vm_protect(mach_task_self(), copy, vm_page_size, false, info.protection) != KERN_SUCCESS ||
         vm_remap(mach_task_self(), &target, vm_page_size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), copy,
                  false, &current, &maximum, VM_INHERIT_COPY) != KERN_SUCCESS)
       __builtin_trap();
     vm_deallocate(mach_task_self(), copy, vm_page_size);
+    where = (const char *)where + part;
+    bytes = (const char *)bytes + part;
+    length -= part;
+  }
+}
+
+// Change the flags word of a descriptor or pattern, once: `change` returns false if there is nothing to do.
+template <typename Flags, typename Change>
+void changeFlags(const Flags *flags, Change change) {
+  static_assert(sizeof(Flags) == 4, "one word");
+  pthread_mutex_lock(&pageLock);
+  Flags changed = *flags;
+  if (change(changed)) writeImage(flags, &changed, sizeof changed);
+  pthread_mutex_unlock(&pageLock);
+}
+
+// In a conformance that depends on a pack (`extension Tuple: View where repeat each T: View`) descriptions of the packs'
+// shapes come before the resilient witnesses and the table's pattern. iOS 16 does not know them and reads the pattern from
+// the wrong place. Move what follows over them; everything there is a count or a relative pointer.
+// The shapes are kept here: hookedGetWitnessTable needs them.
+struct PackConformance {
+  PackConformance *next;
+  const int32_t *descriptor;
+  size_t count;
+  GenericPackShapeDescriptor shapes[1];
+};
+PackConformance *packConformances[64];
+
+PackConformance *&packBucket(const void *descriptor) { return packConformances[((uintptr_t)descriptor >> 4) % 64]; }
+
+void straightenConformance(const int32_t *descriptor) {
+  uint32_t flags = (uint32_t)descriptor[3], packs = flags >> 24;
+  if (!packs) return;
+  auto *kept = (PackConformance *)encoreAllocMetadata(sizeof(PackConformance) + packs * sizeof(GenericPackShapeDescriptor), 8);
+  const int32_t *to = descriptor + 4 + (flags >> 6 & 1) + 3 * (flags >> 8 & 0xff), *from = to + 2 * packs;
+  size_t witnesses = flags >> 16 & 1 ? 1 + 2 * (size_t)from[0] : 0, pattern = flags >> 17 & 1 ? 3 : 0;
+  size_t actor = flags >> 19 & 1 ? 2 : 0, count = witnesses + pattern + actor;
+  if (count > 4096) return;
+  kept->descriptor = descriptor;
+  kept->count = packs;
+  memcpy(kept->shapes, to, packs * sizeof(GenericPackShapeDescriptor));
+  kept->next = packBucket(descriptor);
+  __atomic_store_n(&packBucket(descriptor), kept, __ATOMIC_RELEASE);
+  int32_t *moved = (int32_t *)malloc((count + 1) * sizeof(int32_t)), shift = (int32_t)(2 * packs * sizeof(int32_t));
+  for (size_t i = 0; i < count; i++) {
+    bool number = (witnesses && i == 0) || (pattern && i == witnesses);
+    moved[i] = number || !from[i] ? from[i] : from[i] + shift;
+  }
+  if (count) writeImage(to, moved, count * sizeof(int32_t));
+  free(moved);
+  flags &= 0x00ffffff;
+  writeImage(descriptor + 3, &flags, sizeof flags);
+}
+
+// Every such conformance of the image a variadic type is in, when the first of its types is made.
+void straightenConformances(const TypeContextDescriptor *description) {
+  static const void *done[256];
+  static size_t count;
+  Dl_info image;
+  if (!dladdr(description, &image)) return;
+  pthread_mutex_lock(&pageLock);
+  size_t i = 0;
+  while (i < count && done[i] != image.dli_fbase) i++;
+  if (i == count && count < 256) {
+    done[count++] = image.dli_fbase;
+    unsigned long size = 0;
+    auto *records = (const int32_t *)getsectiondata((const mach_header_64 *)image.dli_fbase, "__TEXT", "__swift5_proto", &size);
+    for (size_t r = 0; records && r < size / sizeof(int32_t); r++)
+      if (records[r]) straightenConformance((const int32_t *)((const char *)&records[r] + records[r]));
   }
   pthread_mutex_unlock(&pageLock);
 }
@@ -374,6 +440,7 @@ MetadataResponse instantiate(MetadataRequest request, const void *const *argumen
   *bucket = e;
   pthread_mutex_unlock(&tableLock);
 
+  straightenConformances(description);
   auto *pattern = header.DefaultInstantiationPattern.get();
   auto instantiateFn = reinterpret_cast<InstantiateFn>(pattern->InstantiationFunction.get());
   Metadata *metadata = instantiateFn(description, e->key, pattern);
@@ -405,6 +472,32 @@ SWIFT_CC(swift) MetadataResponse hookedGetGenericMetadata(MetadataRequest reques
   return originalGetGenericMetadata(request, arguments, description);
 }
 
+// A witness table of a conformance that depends on packs keeps the lists of witness tables it is made with. Callers have
+// them on the stack; Swift 5.9's runtime copies them, iOS 16's stores the pointer as it is.
+const WitnessTable *(*originalGetWitnessTable)(const ProtocolConformanceDescriptor *, const Metadata *, const void *const *);
+
+const WitnessTable *hookedGetWitnessTable(const ProtocolConformanceDescriptor *conformance, const Metadata *type,
+                                          const void *const *arguments) {
+  if (arguments && conformance->getConditionalRequirements().size()) {
+    const PackConformance *kept = __atomic_load_n(&packBucket(conformance), __ATOMIC_ACQUIRE);
+    while (kept && kept->descriptor != (const int32_t *)conformance) kept = kept->next;
+    const size_t count = conformance->getConditionalRequirements().size();
+    if (kept && type) {
+      const void *copy[256];
+      memcpy(copy, arguments, count * sizeof(void *));
+      auto *generic = reinterpret_cast<const void *const *>(type->getGenericArgs());
+      for (size_t i = 0; generic && i < kept->count; i++) {
+        const auto &shape = kept->shapes[i];
+        if (shape.Kind != GenericPackKind::WitnessTable || shape.Index >= count) continue;
+        copy[shape.Index] = swift_allocateWitnessTablePack((const WitnessTable *const *)copy[shape.Index],
+                                                           (size_t)generic[shape.ShapeClass]);
+      }
+      return originalGetWitnessTable(conformance, type, copy);
+    }
+  }
+  return originalGetWitnessTable(conformance, type, arguments);
+}
+
 // On iOS 16 the exported swift_getGenericMetadata is a single `b _swift_getGenericMetadata`: too short for an
 // inline patch (ellekit then falls back to a brk hook, which an app process cannot service). Hook the branch
 // target instead; it has the same signature, and libswiftCore's internal callers use it directly as well.
@@ -425,5 +518,7 @@ __attribute__((constructor)) void installGenericMetadataHook() {
   auto hook = encoreHookFunction();
   if (target && hook)
     hook(target, (void *)hookedGetGenericMetadata, (void **)&originalGetGenericMetadata);
+  void *tables = core ? followTailBranches(dlsym(core, "swift_getWitnessTable")) : nullptr;
+  if (tables && hook) hook(tables, (void *)hookedGetWitnessTable, (void **)&originalGetWitnessTable);
 }
 } // namespace

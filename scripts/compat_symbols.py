@@ -81,5 +81,5 @@ def resolve(shims, baseline, work, *, mobile=False):
             end = stubs.find('.p2align', start)
             stubs = stubs[:start] + (stubs[end:] if end >= 0 else '')
     (work / 'stubs.s').write_text(stubs)
-    (work / 'aliases.s').write_text(''.join(aliases) + (shims / 'subviews/Version.s').read_text())
+    (work / 'aliases.s').write_text(''.join(aliases))
     print(f'Mapped {len(aliases)} compatibility symbols')

@@ -48,13 +48,20 @@ extension ChartProxy {
     @usableFromInline init(elements: (repeat each T)) { self.elements = elements }
 }
 extension BuilderTuple: ChartContent where repeat each T: ChartContent {
-    public var body: some ChartContent {
+    public var body: Never { fatalError() }
+    public static func _layoutChartContent(_ content: Self, _ inputs: _ChartContentLayoutInputs) {
+        AnyChartContent._layoutChartContent(content.encoreChartContent, inputs)
+    }
+    public static func _renderChartContent(_ content: Self, _ inputs: _ChartContentRenderInputs) -> _ChartContentRenderOutputs {
+        AnyChartContent._renderChartContent(content.encoreChartContent, inputs)
+    }
+    var encoreChartContent: AnyChartContent {
         var all: AnyChartContent?
         func add(_ next: some ChartContent) {
             all = all.map { AnyChartContent(ChartContentBuilder.buildPartialBlock(accumulated: $0, next: next)) } ?? AnyChartContent(next)
         }
         repeat add(each elements)
-        return all
+        return all ?? AnyChartContent(Optional<AnyChartContent>.none)
     }
 }
 extension BuilderTuple: AxisContent where repeat each T: AxisContent {

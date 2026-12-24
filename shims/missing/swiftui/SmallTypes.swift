@@ -202,6 +202,13 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
         isDirectTouchArea ? accessibilityAddTraits(.allowsDirectInteraction) : accessibilityRemoveTraits(.allowsDirectInteraction)
     }
 }
+extension View {
+    @available(iOS 17.0, *)
+    public func accessibilityDirectTouch(_ isDirectTouchArea: Bool = true, options: EncoreSwiftUIMissing::AccessibilityDirectTouchOptions = [])
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        isDirectTouchArea ? accessibilityAddTraits(.allowsDirectInteraction) : accessibilityRemoveTraits(.allowsDirectInteraction)
+    }
+}
 @available(iOS 17.0, *)
 public struct TypesettingLanguage: Sendable, Equatable {
     let language: Locale.Language?
@@ -254,5 +261,36 @@ extension Section where Parent: View, Content: View, Footer == EmptyView {
     @available(iOS 17.0, *)
     public init(isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
         self.init(content: content, header: header)
+    }
+}
+
+// MARK: - Builders of the iOS 27 SDK
+
+// Its initializers of ForEach and Section are inlined and call these; the content may be anything a builder takes, not only
+// views. iOS 16's initializers want views, so the value is made of views with the same layout.
+private struct EncoreAnything<Content>: View {
+    let content: Content
+    var body: Never { fatalError() }
+}
+extension ForEach {
+    fileprivate static func made(_ data: Data, _ id: KeyPath<Data.Element, ID>, _ content: @escaping (Data.Element) -> Content) -> Self {
+        let made = ForEach<Data, ID, EncoreAnything<Content>>(data, id: id) { EncoreAnything(content: content($0)) }
+        return withUnsafePointer(to: made) { UnsafeRawPointer($0).assumingMemoryBound(to: Self.self).pointee }
+    }
+    public static func create(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) -> ForEach<Data, ID, Content> {
+        made(data, id, content)
+    }
+}
+extension ForEach where ID == Data.Element.ID, Data.Element: Identifiable {
+    public static func create(_ data: Data, content: @escaping (Data.Element) -> Content) -> ForEach<Data, ID, Content> { made(data, \.id, content) }
+}
+extension ForEach where Data == Range<Int>, ID == Int {
+    public static func create(_ data: Range<Int>, content: @escaping (Int) -> Content) -> ForEach<Data, ID, Content> { made(data, \.self, content) }
+}
+extension SwiftUI.Section {
+    public static func create(isExpanded: Binding<Bool>? = nil, content: Content, header: Parent, footer: Footer) -> SwiftUI.Section<Parent, Content, Footer> {
+        let made = SwiftUI.Section<EncoreAnything<Parent>, EncoreAnything<Content>, EncoreAnything<Footer>>(
+            content: { EncoreAnything(content: content) }, header: { EncoreAnything(content: header) }, footer: { EncoreAnything(content: footer) })
+        return withUnsafePointer(to: made) { UnsafeRawPointer($0).assumingMemoryBound(to: SwiftUI.Section<Parent, Content, Footer>.self).pointee }
     }
 }

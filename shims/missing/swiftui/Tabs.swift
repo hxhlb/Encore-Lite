@@ -286,16 +286,22 @@ extension ForEach where Content: EncoreSwiftUIMissing::TabContent {
     }
     public init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @EncoreSwiftUIMissing::TabContentBuilder<V> content: @escaping (Data.Element) -> Content)
         where V == Content.TabValue { self.init(encoreTabs: data, id: id, content: content) }
+    public init<V: Hashable>(_ data: Data, id: KeyPath<Data.Element, ID>, @EncoreSwiftUIMissing::TabContentBuilder<V?> content: @escaping (Data.Element) -> Content)
+        where Content.TabValue == V? { self.init(encoreTabs: data, id: id, content: content) }
 }
 @available(iOS 17.0, *)
 extension ForEach where ID == Data.Element.ID, Content: EncoreSwiftUIMissing::TabContent, Data.Element: Identifiable {
     public init<V>(_ data: Data, @EncoreSwiftUIMissing::TabContentBuilder<V> content: @escaping (Data.Element) -> Content)
         where V == Content.TabValue { self.init(encoreTabs: data, id: \.id, content: content) }
+    public init<V: Hashable>(_ data: Data, @EncoreSwiftUIMissing::TabContentBuilder<V?> content: @escaping (Data.Element) -> Content)
+        where Content.TabValue == V? { self.init(encoreTabs: data, id: \.id, content: content) }
 }
 @available(iOS 17.0, *)
 extension ForEach where Data == Range<Int>, ID == Int, Content: EncoreSwiftUIMissing::TabContent {
     public init<V>(_ data: Range<Int>, @EncoreSwiftUIMissing::TabContentBuilder<V> content: @escaping (Int) -> Content)
         where V == Content.TabValue { self.init(encoreTabs: data, id: \.self, content: content) }
+    public init<V: Hashable>(_ data: Range<Int>, @EncoreSwiftUIMissing::TabContentBuilder<V?> content: @escaping (Int) -> Content)
+        where Content.TabValue == V? { self.init(encoreTabs: data, id: \.self, content: content) }
 }
 @available(iOS 17.0, *)
 extension ForEach: EncoreSwiftUIMissing::TabContent where Content: EncoreSwiftUIMissing::TabContent {
