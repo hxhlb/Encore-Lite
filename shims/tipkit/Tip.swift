@@ -256,6 +256,7 @@ public struct TipView<Content: Tip>: View {
         self.init(tip, arrowEdge: arrowEdge, action: action)
     }
     var framed = true
+    var isChosen = false        // to be shown is settled: a popover's
     @ViewBuilder private func styled(_ tip: Content, _ look: TipLook) -> some View {
         if let style = look.style { AnyView(erased(style, TipViewStyleConfiguration(tip: tip))) } else { standard(tip, look) }
     }
@@ -284,13 +285,14 @@ public struct TipView<Content: Tip>: View {
                     in: RoundedRectangle(cornerRadius: look.radius, style: .continuous))
     }
     public var body: some View {
-        VStack(alignment: .leading) { if let tip, shown == tip.id { styled(tip, look.wrappedValue) } }
+        VStack(alignment: .leading) { if let tip, isChosen || shown == tip.id { styled(tip, look.wrappedValue) } }
         .onAppear { update() }
         .onDisappear { if shown == tip?.id { shown = nil } }
         .id(tip?.id)            // appears anew with another tip; onChange would still see the one before
         .onReceive(NotificationCenter.default.publisher(for: Store.changed)) { _ in update() }
     }
     private func update() {
+        if isChosen { return }
         guard let tip else { shown = nil; return }
         if shown == tip.id { if !tip.valid { shown = nil } }
         else if tip.shouldDisplay {

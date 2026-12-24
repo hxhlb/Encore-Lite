@@ -24,6 +24,7 @@ import UIKit
         guard let tip else { controller.rootView = AnyView(EmptyView()); return }
         var view = TipView(tip, arrowEdge: edge, action: action)
         view.framed = framed
+        view.isChosen = !framed
         view.imageSize = imageSize == .zero ? nil : imageSize
         controller.rootView = AnyView(view.padding(framed ? 0 : 16).transformEnvironment(\.tipLook) { [self] look in
             look = base
