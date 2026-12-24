@@ -27,6 +27,20 @@ with tempfile.TemporaryDirectory(dir=OUT) as tmp:
     missing = required - exports
     if missing:
         raise ValueError(sorted(missing))
+    # A function that returns "some View" comes with a description of that type, under the same name. Without it an app has the
+    # function and a null type, and ends when the view is shown.
+    functions = sorted(n for n in exports if n.startswith('_$s') and n.endswith(('F', 'vg', 'FZ', 'vgZ')) and 'Q' in n)
+    names = subprocess.run(['xcrun', 'swift-demangle', '--compact'], input='\n'.join(functions), capture_output=True, text=True, check=True).stdout.splitlines()
+    system = (base.ROOT / 'build/sdk131/ios16_tbds/SwiftUI.tbd').read_text()
+    typeless = []
+    for name, text in zip(functions, names):
+        if not text.endswith(('-> some', ': some')):
+            continue
+        described = {name + 'QOMQ', name.removesuffix('Z').removesuffix('vg') + 'vp' + ('Z' if name.endswith('Z') else '') + 'QOMQ'}
+        if not described & exports and not any(d[1:] in system for d in described):
+            typeless.append(text)
+    if typeless:
+        raise ValueError('Functions without their result type: ' + '; '.join(typeless))
     subprocess.run(['codesign', '--verify', '--strict', lib], check=True)
     print(sha256(lib.read_bytes()).hexdigest(), len(exports), 'exports')
     lib.replace(OUT / 'EncoreApps16.dylib')
