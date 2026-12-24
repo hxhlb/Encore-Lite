@@ -6,7 +6,18 @@ enum Store {
     static let lock = NSRecursiveLock()
     static var defaults = UserDefaults.standard
     static var interval: TimeInterval = 0
-    static var testing = false
+    static var testing = false                              // showAllTipsForTesting()
+    static var hidden = false
+    static var shownTypes: Set<ObjectIdentifier> = [], hiddenTypes: Set<ObjectIdentifier> = []
+    static var memory: [String: Any] = [:]                  // transient parameters
+    /// What a test asked for this tip: true to show it in any case, false never to, nil nothing.
+    static func forced(_ type: Any.Type) -> Bool? {
+        locked {
+            if shownTypes.contains(ObjectIdentifier(type)) { return true }
+            if hidden || hiddenTypes.contains(ObjectIdentifier(type)) { return false }
+            return testing ? true : nil
+        }
+    }
     static let changed = Notification.Name("org.encore.tipkit.changed")
     static func locked<T>(_ body: () -> T) -> T {
         lock.lock()
@@ -42,19 +53,25 @@ public enum Tips {
         public struct DisplayFrequency: Sendable {
             let interval: TimeInterval
             public static var immediate: Self { Self(interval: 0) }
+            public static var hourly: Self { Self(interval: 3600) }
             public static var daily: Self { Self(interval: 86400) }
+            public static var weekly: Self { Self(interval: 604_800) }
+            public static var monthly: Self { Self(interval: 2_592_000) }
         }
         public struct DatastoreLocation: Sendable {
             let group: String?      // nil: the app's own preferences
             public static var applicationDefault: Self { Self(group: nil) }
+            /// What is known of tips is kept in the preferences, never in a file of its own.
+            public static func url(_ url: URL) -> Self { Self(group: nil) }
             public static func groupContainer(identifier: String) throws -> Self {
                 guard !identifier.isEmpty, FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) != nil
-                else { throw CocoaError(.fileReadNoPermission) }
+                else { throw TipKitError.missingGroupContainerEntitlements }
                 return Self(group: identifier)
             }
         }
         // Tips are not synced through iCloud here; the option is accepted.
         public struct CloudKitContainer: Sendable {
+            public static var automatic: Self { Self() }
             public static func named(_ name: String) -> Self { Self() }
         }
         public static func cloudKitContainer(_ container: CloudKitContainer?) -> Self { Self() }
@@ -83,11 +100,31 @@ public enum Tips {
         Store.locked {
             Store.defaults.removeObject(forKey: Store.key)
             Store.testing = false
+            Store.memory = [:]
         }
         Store.notify()
     }
     public static func showAllTipsForTesting() {
-        Store.locked { Store.testing = true }
+        Store.locked { Store.testing = true; Store.hidden = false; Store.hiddenTypes = [] }
         Store.notify()
     }
+    public static func showTipsForTesting(_ tips: [any Tip.Type]) {
+        Store.locked { for tip in tips { Store.shownTypes.insert(ObjectIdentifier(tip)); Store.hiddenTypes.remove(ObjectIdentifier(tip)) } }
+        Store.notify()
+    }
+    public static func hideAllTipsForTesting() {
+        Store.locked { Store.hidden = true; Store.testing = false; Store.shownTypes = [] }
+        Store.notify()
+    }
+    public static func hideTipsForTesting(_ tips: [any Tip.Type]) {
+        Store.locked { for tip in tips { Store.hiddenTypes.insert(ObjectIdentifier(tip)); Store.shownTypes.remove(ObjectIdentifier(tip)) } }
+        Store.notify()
+    }
+}
+public struct TipKitError: Error, LocalizedError, Hashable {
+    public let description: String
+    public var errorDescription: String? { description }
+    public static let invalidPredicateValueType = TipKitError(description: "The rule compares values of a type that cannot be compared.")
+    public static let missingGroupContainerEntitlements = TipKitError(description: "The app is not allowed to use this app group.")
+    public static let tipsDatastoreAlreadyConfigured = TipKitError(description: "Tips are already configured.")
 }

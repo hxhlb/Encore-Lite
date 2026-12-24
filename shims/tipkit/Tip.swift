@@ -8,29 +8,60 @@ extension Tips {
         let count: Int
         public init(_ count: Int) { self.count = count }
     }
-    struct OptionList: TipOption { let items: [any TipOption] }
-    @resultBuilder public struct OptionsBuilder {
-        public static func buildExpression<T: TipOption>(_ options: [T]) -> some TipOption { OptionList(items: options) }
-        public static func buildBlock() -> [any TipOption] { [] }
+    struct OptionList: TipOption {
+        let items: [any TipOption]
+        init(_ items: [(any TipOption)?]) { self.items = items.flatMap { $0.map { ($0 as? OptionList)?.items ?? [$0] } ?? [] } }
+    }
+    @resultBuilder public struct OptionsBuilder: Sendable {
         public static func buildExpression<T: TipOption>(_ option: T) -> some TipOption { option }
+        @_disfavoredOverload public static func buildExpression(_ option: (any TipOption)?) -> some TipOption { OptionList([option]) }
+        public static func buildExpression<T: TipOption>(_ options: [T]) -> some TipOption { OptionList(options) }
+        @_disfavoredOverload public static func buildExpression(_ options: [(any TipOption)?]) -> some TipOption { OptionList(options) }
+        public static func buildEither<T: TipOption>(first: T) -> some TipOption { first }
+        public static func buildEither<T: TipOption>(second: T) -> some TipOption { second }
+        public static func buildOptional(_ option: (any TipOption)?) -> some TipOption { OptionList([option]) }
+        public static func buildOptional(_ options: [(any TipOption)?]) -> some TipOption { OptionList(options) }
+        public static func buildBlock() -> [any TipOption] { [] }
+        public static func buildBlock() -> some TipOption { OptionList([]) }
         public static func buildPartialBlock<T: TipOption>(first: T) -> some TipOption { first }
+        public static func buildPartialBlock<A: TipOption, B: TipOption>(accumulated: A, next: B) -> some TipOption { OptionList([accumulated, next]) }
         public static func buildFinalResult<T: TipOption>(_ value: T) -> [any TipOption] { (value as? OptionList)?.items ?? [value] }
     }
-    public struct Action: Identifiable {
+    public struct Action: Identifiable, @unchecked Sendable {
         public let id: String
         public private(set) var index: Int?
-        public let title: String
-        public let handler: () -> Void
+        public private(set) var handler: () -> Void
+        public let label: @Sendable () -> Text
+        public init(id: String? = nil, perform handler: @escaping () -> Void = {}, _ label: @escaping @Sendable () -> Text) {
+            self.id = id ?? ""
+            self.handler = handler
+            self.label = label
+        }
         public init<S: StringProtocol>(id: String? = nil, title: S, perform: @escaping () -> Void = {}) {
-            self.id = id ?? String(title)
-            self.title = String(title)
+            let title = String(title)
+            self.id = id ?? title
+            label = { Text(title) }
             handler = perform
         }
-        public func with(index: Int) -> Action {
+        public func with(index: Int) -> Action { with(index: index, viewHandler: nil) }
+        public func with(index: Int, viewHandler: ((Action) -> Void)? = nil) -> Action {
             var copy = self
             copy.index = index
+            if let viewHandler { copy.handler = { [copy] in copy.handler(); viewHandler(copy) } }
             return copy
         }
+    }
+    @resultBuilder public struct ActionBuilder: Sendable {
+        public static func buildExpression(_ element: Action) -> [Action] { [element] }
+        public static func buildExpression(_ component: [Action]) -> [Action] { component }
+        public static func buildPartialBlock(first: [Action]) -> [Action] { first }
+        public static func buildPartialBlock(accumulated: [Action], next: [Action]) -> [Action] { accumulated + next }
+        public static func buildArray(_ components: [[Action]]) -> [Action] { components.flatMap { $0 } }
+        public static func buildEither(first component: [Action]) -> [Action] { component }
+        public static func buildEither(second component: [Action]) -> [Action] { component }
+        public static func buildLimitedAvailability(_ component: [Action]) -> [Action] { component }
+        public static func buildOptional(_ component: [Action]?) -> [Action] { component ?? [] }
+        public static func buildFinalResult(_ component: [Action]) -> [Action] { component.enumerated().map { $1.with(index: $0) } }
     }
 }
 
@@ -53,16 +84,26 @@ extension Tip {
     public var options: [any TipOption] { [] }
 
     public func invalidate(reason: Tips.InvalidationReason) {
+        Store.update("reason." + id, default: "") { $0 = "\(reason)" }
         Store.update("invalid." + id, default: false) { $0 = true }
     }
+    private var reason: Tips.InvalidationReason {
+        switch Store.read("reason." + id, default: "") {
+        case "actionPerformed": .actionPerformed
+        case "displayCountExceeded": .displayCountExceeded
+        case "displayDurationExceeded": .displayDurationExceeded
+        default: .tipClosed
+        }
+    }
+    private var forced: Bool? { Store.forced(type(of: (self as? AnyTip)?.base ?? self)) }
 
-    fileprivate var valid: Bool {
-        Store.locked { Store.testing } || (!Store.read("invalid." + id, default: false)
+    var valid: Bool {
+        forced ?? (!Store.read("invalid." + id, default: false)
             && rules.allSatisfy { $0.isSatisfied })
     }
 
     public var shouldDisplay: Bool {
-        if Store.locked({ Store.testing }) { return true }
+        if let forced { return forced }
         guard valid else { return false }
         let count = Store.read("count." + id, default: 0)
         if options.compactMap({ $0 as? Tips.MaxDisplayCount }).contains(where: { $0.count <= count }) { return false }
@@ -72,8 +113,8 @@ extension Tip {
     }
 
     fileprivate var currentStatus: Tips.Status {
-        if Store.locked({ Store.testing }) { return .available }
-        if Store.read("invalid." + id, default: false) { return .invalidated(.tipClosed) }
+        if let forced { return forced ? .available : .pending }
+        if Store.read("invalid." + id, default: false) { return .invalidated(reason) }
         let count = Store.read("count." + id, default: 0)
         if options.compactMap({ $0 as? Tips.MaxDisplayCount }).contains(where: { $0.count <= count }) { return .invalidated(.displayCountExceeded) }
         return shouldDisplay ? .available : .pending
@@ -99,6 +140,9 @@ extension Tip {
     fileprivate func displayed() {
         Store.update("count." + id, default: 0) { $0 += 1 }
         Store.update("last", default: Date.distantPast) { $0 = Date() }
+        if let limit = options.lazy.compactMap({ $0 as? Tips.MaxDisplayDuration }).first {
+            DispatchQueue.main.asyncAfter(deadline: .now() + limit.seconds) { invalidate(reason: .displayDurationExceeded) }
+        }
     }
 }
 
@@ -127,8 +171,10 @@ extension Tips {
         let ignores: Bool
         public init(_ ignoresDisplayFrequency: Bool) { ignores = ignoresDisplayFrequency }
     }
-    // Tips stay until they are closed: the time on screen is not limited.
-    public struct MaxDisplayDuration: TipOption { public init(_ maxDisplayDuration: TimeInterval) {} }
+    public struct MaxDisplayDuration: TipOption {
+        let seconds: TimeInterval
+        public init(_ maxDisplayDuration: TimeInterval) { seconds = maxDisplayDuration }
+    }
 }
 
 // MARK: - The look of a tip
@@ -145,6 +191,23 @@ public struct TipViewStyleConfiguration: @unchecked Sendable {
     @MainActor public var message: Text? { tip.message }
     @MainActor public var actions: [Tips.Action] { tip.actions }
 }
+/// One line, for places with little room.
+public struct MiniTipViewStyle: TipViewStyle, Sendable {
+    public func makeBody(configuration: TipViewStyleConfiguration) -> some View {
+        HStack(spacing: 8) {
+            configuration.image?.foregroundStyle(.tint)
+            configuration.title?.font(.subheadline.weight(.semibold))
+            Spacer(minLength: 0)
+            ForEach(configuration.actions) { action in Button(action: action.handler) { action.label().font(.subheadline) } }
+            Button { configuration.tip.invalidate(reason: .tipClosed) } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
+                .foregroundColor(.secondary).accessibilityLabel("Dismiss tip")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+}
+extension TipViewStyle where Self == MiniTipViewStyle { public static var miniTip: MiniTipViewStyle { MiniTipViewStyle() } }
+
 struct TipLook {
     var background: AnyShapeStyle?
     var radius: CGFloat = 13
@@ -174,10 +237,11 @@ public struct TipView<Content: Tip>: View {
     private var look = Environment(\.tipLook)
     let action: (Tips.Action) -> Void
     var imageSize: CGSize?
-    private var visibleState = SwiftUI.State(initialValue: false)
-    private var visible: Bool {
-        get { visibleState.wrappedValue }
-        nonmutating set { visibleState.wrappedValue = newValue }
+    private var shownState = SwiftUI.State<String?>(initialValue: nil)
+    /// The tip on screen, by its id: a group replaces one with the next.
+    private var shown: String? {
+        get { shownState.wrappedValue }
+        nonmutating set { shownState.wrappedValue = newValue }
     }
     public init(_ tip: Content, arrowEdge: Edge? = nil, action: @escaping (Tips.Action) -> Void = { _ in }) {
         self.tip = tip
@@ -207,10 +271,7 @@ public struct TipView<Content: Tip>: View {
                 tip.message?.font(.subheadline).foregroundColor(.secondary)
                 ForEach(tip.actions) { item in
                     Divider()
-                    Button(item.title) {
-                        item.handler()
-                        action(item)
-                    }
+                    Button { item.handler(); action(item) } label: { item.label() }
                 }
             }
             Spacer(minLength: 0)
@@ -223,18 +284,19 @@ public struct TipView<Content: Tip>: View {
                     in: RoundedRectangle(cornerRadius: look.radius, style: .continuous))
     }
     public var body: some View {
-        VStack(alignment: .leading) { if visible, let tip { styled(tip, look.wrappedValue) } }
+        VStack(alignment: .leading) { if let tip, shown == tip.id { styled(tip, look.wrappedValue) } }
         .onAppear { update() }
-        .onDisappear { visible = false }
+        .onDisappear { if shown == tip?.id { shown = nil } }
+        .id(tip?.id)            // appears anew with another tip; onChange would still see the one before
         .onReceive(NotificationCenter.default.publisher(for: Store.changed)) { _ in update() }
     }
     private func update() {
-        guard let tip else { visible = false; return }
-        if visible { visible = tip.valid }
+        guard let tip else { shown = nil; return }
+        if shown == tip.id { if !tip.valid { shown = nil } }
         else if tip.shouldDisplay {
-            visible = true
+            shown = tip.id
             tip.displayed()
-        }
+        } else if shown != nil { shown = nil }
     }
 }
 
@@ -248,7 +310,7 @@ private struct TipPresentation<T: Tip>: ViewModifier {
         nonmutating set { presentedState.wrappedValue = newValue }
     }
     func body(content: Content) -> some View {
-        content.onAppear { presented = tip?.shouldDisplay ?? false }
+        content.background(Color.clear.onAppear { presented = tip?.shouldDisplay ?? false }.id(tip?.id))
             .onReceive(NotificationCenter.default.publisher(for: Store.changed)) { _ in
                 presented = tip.map { presented ? $0.valid : $0.shouldDisplay } ?? false
             }
