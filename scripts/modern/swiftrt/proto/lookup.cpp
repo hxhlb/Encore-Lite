@@ -19,6 +19,7 @@
 #include "swift/Demangling/TypeDecoder.h"
 #include "swift/Runtime/Casting.h"
 #include "swift/Runtime/Metadata.h"
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -757,14 +758,24 @@ const ContextDescriptor *packContext(const void *callback, const void *const *&a
     return nullptr;
   memcpy(&source, capture, sizeof source);
   if (source.kind != 0 || !source.context || ((uintptr_t)source.context & 3) || !source.args) return nullptr;
+  // Reading safely takes the kernel, on every lookup; the same few hundred contexts come again and again.
+  static std::atomic<uintptr_t> seen[2048];         // a context without packs
+  auto &slot = seen[((uintptr_t)source.context >> 2 ^ (uintptr_t)source.context >> 13) % 2048];
+  if (slot.load(std::memory_order_relaxed) == (uintptr_t)source.context) return nullptr;
   uint32_t flags = 0;
-  if (!readable(source.context, &flags, 4) || !(flags & 0x80)) return nullptr;   // isGeneric
+  if (!readable(source.context, &flags, 4)) return nullptr;
   auto kind = (ContextDescriptorKind)(flags & 0x1f);
-  if (kind != ContextDescriptorKind::Class && kind != ContextDescriptorKind::Struct &&
-      kind != ContextDescriptorKind::Enum && kind != ContextDescriptorKind::OpaqueType)
+  bool packs = (flags & 0x80) /* isGeneric */ &&
+               (kind == ContextDescriptorKind::Class || kind == ContextDescriptorKind::Struct ||
+                kind == ContextDescriptorKind::Enum || kind == ContextDescriptorKind::OpaqueType);
+  if (packs) {
+    auto generics = source.context->getGenericContext();
+    packs = generics && generics->getGenericContextHeader().Flags.hasTypePacks();
+  }
+  if (!packs) {
+    slot.store((uintptr_t)source.context, std::memory_order_relaxed);
     return nullptr;
-  auto generics = source.context->getGenericContext();
-  if (!generics || !generics->getGenericContextHeader().Flags.hasTypePacks()) return nullptr;
+  }
   args = source.args;
   return source.context;
 }
