@@ -157,6 +157,8 @@ def compile_all(work, *, mobile=False, diagnostics=()):
         # Avoid the other app's placeholder exports and application-specific overrides.
         objects = [o for o in objects if o.name not in ('override.o', 'sync.o', 'financekit.o', 'marketplace.o',
                                                           'ai_next_thunk.o')]  # replaced by shims/mobile/AsyncIterator*
+        # Its picker types would stand beside iOS 16's own, which SwiftUI's PhotosPicker takes.
+        objects = [o for o in objects if o.parent.name != 'photosui']
         objects.append(work / 'intents.o')
         traits = SHIMS / 'trait-storage'
         run(common + desktop + ['-module-name', 'UIKit', '-import-objc-header', traits / 'Traits.h',

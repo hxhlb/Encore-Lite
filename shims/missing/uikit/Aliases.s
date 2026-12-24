@@ -1,12 +1,3 @@
-// The dispatch thunk of the prebuilt PhotosUI delegate protocol spells its result type "PhotosUI.PHPickerResult",
-// while code compiled against stub/PhotosUIStub.swift spells the module of that type as its own. Same function.
-    .text
-    .private_extern _$s14EncorePhotosUI30PHPickerViewControllerDelegateP6picker_16didFinishPickingySo0deF0C_SayAA0D6ResultVGtFTj
-    .globl _$s14EncorePhotosUI30PHPickerViewControllerDelegateP6picker_16didFinishPickingySo0deF0C_SayAA0D6ResultVGtFTj
-    .p2align 2
-_$s14EncorePhotosUI30PHPickerViewControllerDelegateP6picker_16didFinishPickingySo0deF0C_SayAA0D6ResultVGtFTj:
-    b _$s14EncorePhotosUI30PHPickerViewControllerDelegateP6picker_16didFinishPickingySo0deF0C_Say0bC00D6ResultVGtFTj
-
 // AnnouncementPriorityAttribute (AccessibilityAttributes.swift) is declared in an extension, which adds "ADE" to
 // its names; Apple declares it inside AccessibilityAttributes itself.
     .globl _$s10Foundation15AttributeScopesO13AccessibilityE0D10AttributesV020AnnouncementPriorityB0O0fG0O3lowyA2JmFWC

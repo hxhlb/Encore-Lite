@@ -202,11 +202,6 @@ def compile_objects(work, modern=False):
     for source in ('Constants', 'Traits', 'UIKitClasses', 'AVClasses', 'ServiceClasses'):
         c('uikit/%s.m' % source)
     c('uikit/Aliases.s', clang + desk, False, name='uikit-aliases.o')
-    if not modern:      # EncoreModern16 has its own picker initializer and delegate (runtime/PhotosPicker.m)
-        module('EncorePhotosUI', SRC / 'uikit/stub/PhotosUIStub.swift', 'EncorePhotosUI', header='uikit/PhotosUISeam.h')
-        run(swift + cat + ['-I', work, '-module-name', 'EncorePhotosUIAdditions', '-import-objc-header', SRC / 'uikit/PhotosUISeam.h',
-                           '-emit-object', SRC / 'uikit/PhotosUIAdditions.swift', '-o', 'PhotosUIAdditions.o'])
-        done('PhotosUIAdditions.o', True)
     module('EncoreTraitStub', SRC / 'uikit/stub/TraitStub.swift', 'UIKit', desk, 'uikit/UIKitSeam.h')
     run(swift + desk + ['-I', work, '-module-name', 'UIKitSeam', '-Xfrontend', '-module-abi-name', '-Xfrontend', 'UIKit',
                         '-import-objc-header', SRC / 'uikit/UIKitSeam.h', '-emit-object', SRC / 'uikit/UIKitSwift.swift', '-o', 'UIKitSwift.o'])
@@ -301,8 +296,11 @@ def compile_objects(work, modern=False):
        extra=('-import-objc-header', str(SRC / 'frameworks/AuthenticationServices.h')))
     if not modern:
         for source, abi, flags in (('Charts', 'Charts', cat), ('ChartsScroll', 'Charts', cat), ('CameraCapture', '_AVKit_SwiftUI', cat), ('ExportStates', 'AVFoundation', cat),
-                                   ('PhotosPickerMode', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk), ('FoundationMore', 'Foundation', desk), ('Recurrence', 'Foundation', desk)):
+                                   ('PhotosPicker', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk), ('FoundationMore', 'Foundation', desk), ('Recurrence', 'Foundation', desk)):
             sw('Encore' + source, ['frameworks/%s.swift' % source], source + '.o', abi, flags, extra=checks_off + noauto)
+        sw('EncorePhotosPickerStyle', ['frameworks/PhotosPickerStyle.swift'], 'PhotosPickerStyle.o', '_PhotosUI_SwiftUI',
+           extra=(*checks_off, *noauto, '-import-objc-header', str(SRC / 'frameworks/PhotosPicker.h')))
+        c('frameworks/PhotosPickerCases.s')
     sw('EncoreAppIntentsAdditions', ['frameworks/AppIntents.swift'], 'AppIntents.o', 'AppIntents')
     for source in ('VisionBridge.m', 'RoomPlanView.c', 'AuthenticationServicesCompat.m'):
         c('frameworks/' + source, arc=True)
