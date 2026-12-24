@@ -553,7 +553,24 @@ static void updateApp(const App &a, NSDictionary *record, const RewriteSettings 
     remove(work);
 }
 
-static void patchApp(const App &a) {
+// Dopamine makes our re-signed programs platform binaries, and iOS lets those load nothing that still has the App Store's signature.
+static bool signsEverything() {
+    static const bool yes = ENCORE_JAILBREAK == ENCORE_ROOTLESS && [@"/var/jb".stringByResolvingSymlinksInPath containsString:@"/dopamine-"];
+    return yes;
+}
+// The app's own libraries that are still encrypted, and so signed by the App Store. Extensions that were left alone are programs of
+// their own, which load what is re-signed.
+static NSArray<NSString *> *encryptedLibraries(const App &a) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSString *rel in filesBelow(a.path)) @autoreleasepool {
+        NSString *path = [a.path stringByAppendingPathComponent:rel];
+        if (![rel isEqual:a.executable] && [rel rangeOfString:@".appex/"].location == NSNotFound && looksLikeMacho(path) && encore_is_encrypted(readFile(path))) [out addObject:rel];
+    }
+    return out;
+}
+
+// `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
+static void patchApp(const App &a, bool settle = false) {
     if (a.major < 17) fail(@"%@ supports iOS 16 already", a.name);
     if (a.major >= 26) fail(@"%@ needs iOS %@: iOS 16 cannot open its encryption", a.name, a.minimum);
     switch (conditionOf(a)) {
@@ -596,6 +613,14 @@ static void patchApp(const App &a) {
         std::vector<Change> changes = rewriteApp(copy, settings, found, *exports, true, kEmbeds ? &libraries : nullptr);
         bool main = false; for (auto &c : changes) main |= [c.path isEqual:a.executable];
         if (!main) fail(@"its program could not be rewritten");
+        int encrypted = 0;
+        if (kEmbeds) for (NSString *rel in encryptedLibraries(a)) @autoreleasepool {
+            if (std::any_of(changes.begin(), changes.end(), [&](const Change &c) { return [c.path isEqual:rel]; })) continue;
+            Bytes plain = readFile([copy stringByAppendingPathComponent:rel]);
+            if (!encore_is_encrypted(plain)) { say(@"  %@: signed again", rel); Signing s = signingFor(plain); changes.push_back({rel, std::move(plain), s}); continue; }
+            if (signsEverything() && !settle) fail(@"%@ is still encrypted", rel);
+            say(@"  %@: still encrypted", rel); encrypted++;
+        }
 
         say(@"  signing %zu files", changes.size());
         NSMutableArray *names = [NSMutableArray array];
@@ -614,7 +639,7 @@ static void patchApp(const App &a) {
         for (auto &l : libraries) [embedded addObject:@(fileName(l).c_str())];
         if (kEmbeds) [embedded addObjectsFromArray:markersOf(a.identifier)];
         NSDictionary *entry = @{@"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
-                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"date": NSDate.date};
+                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"encrypted": @(encrypted), @"date": NSDate.date};
         if (![entry writeToFile:[record stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
         stopApp(a);
         try {
@@ -678,15 +703,32 @@ static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary
     chmod(kLaunchState.fileSystemRepresentation, 0644);
 }
 
+// Versions before 0.3.2 left libraries encrypted that needed no rewriting. Such an app goes back to its App Store files, to be patched anew.
+static void undoHalfSigned(const App &a) {
+    NSDictionary *record = recordOf(a.identifier);
+    if (!signsEverything() || !record || record[@"encrypted"] || !describes(record, a) || conditionOf(a) != Patched) return;
+    if (encryptedLibraries(a).count) { say(@"%@: patching it again, its libraries were not all signed", a.name); stopApp(a); putBack(a, record); return; }
+    NSMutableDictionary *checked = [record mutableCopy]; checked[@"encrypted"] = @0;
+    [checked writeToFile:[recordFolder(a.identifier) stringByAppendingPathComponent:@"record.plist"] atomically:YES];
+}
+
+// Changes when an app arrives, is updated or goes.
+static struct timespec appsChanged() { struct stat st; return stat(kApps.fileSystemRepresentation, &st) ? timespec{} : st.st_mtimespec; }
+
 // Patches what the App Store installed or updated since the last run. An app that fails is tried again on later runs
 // (the phone may have been locked), three times for each version.
-static int automaticPass() {
+// Says whether another pass is needed: launchd does not report apps that arrive meanwhile.
+static bool automaticPass() {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // of a killed run
         if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
     sleep(4);                               // an app is registered shortly after its folder appears
+    const struct timespec before = appsChanged();
     int patched = 0; auto apps = installedApps();
     refreshEmbedded(apps);
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
+    for (auto &a : apps) if (![skipped containsObject:a.identifier]) @autoreleasepool {
+        try { undoHalfSigned(a); } catch (const std::exception &e) { say(@"%@: %s", a.name, e.what()); }
+    }
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")] ?: [NSMutableDictionary dictionary];
     std::unique_ptr<RewriteSettings> settings; NSString *adapter = nil;
     publish(apps, skipped, failures, 3);
@@ -704,21 +746,22 @@ static int automaticPass() {
         NSString *build = [buildOf(a) stringByAppendingString:update ? [@" " stringByAppendingString:adapter] : @""];
         NSDictionary *failure = failures[a.identifier]; int tries = [failure[@"build"] isEqual:build] ? [failure[@"tries"] intValue] : 0;
         if (tries >= 3) continue;
-        try { if (update) updateApp(a, record, *settings); else patchApp(a); patched++; [failures removeObjectForKey:a.identifier]; }
+        try { if (update) updateApp(a, record, *settings); else patchApp(a, tries == 2); patched++; [failures removeObjectForKey:a.identifier]; }
         catch (const std::exception &e) {
             say(@"%@: %s", a.name, e.what());
             failures[a.identifier] = @{@"build": build, @"tries": @(tries + 1), @"reason": @(e.what())};
         }
         [failures writeToFile:statePath(@"failures.plist") atomically:YES];
     }
-    if (!patched) publish(apps, skipped, failures, 1);      // no other pass follows: what failed waits for half an hour
+    const struct timespec now = appsChanged();
+    const bool again = patched || now.tv_sec != before.tv_sec || now.tv_nsec != before.tv_nsec;
+    if (!again) publish(apps, skipped, failures, 1);        // what failed waits for half an hour
     // Forget the files of apps that are gone.
     NSMutableSet *present = [NSMutableSet set]; for (auto &a : apps) [present addObject:a.identifier];
     if (present.count) for (NSString *identifier in [NSFileManager.defaultManager contentsOfDirectoryAtPath:statePath(@"apps") error:nil])
         if (![present containsObject:identifier]) remove(recordFolder(identifier));
-    return patched;
+    return again;
 }
-// Another app may have arrived during the pass, which launchd does not report again.
 static int automatic() { while (automaticPass()) {} return 0; }
 
 static int restoreAll() {
