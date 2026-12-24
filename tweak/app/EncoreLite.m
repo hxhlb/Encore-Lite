@@ -462,8 +462,7 @@ static NSData *collectLogsZip(void) {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:[EncoreVC new]];
     [self.window makeKeyAndVisible];
-    NSURL *launchURL = o[UIApplicationLaunchOptionsURLKey];
-    if (launchURL) dispatch_async(dispatch_get_main_queue(), ^{ [self application:app openURL:launchURL options:@{}]; });
+    // UIKit calls application:openURL:options: after this for a launch by URL too.
     return YES;
 }
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {

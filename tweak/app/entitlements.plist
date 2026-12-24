@@ -2,26 +2,38 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Installed in /Applications, but WebKit's out-of-process helpers only launch for an app on the container sandbox profile. -->
+  <!-- WebKit's helper processes only start for an app on the container sandbox profile. An app in the jailbreak's /Applications on
+       rootless does not get it by itself: there the sandbox refused mach-lookup of com.apple.WebKit.WebContent. -->
+  <key>application-identifier</key>
+  <string>dev.px86.encorelite</string>
+  <key>seatbelt-profiles</key>
+  <array>
+    <string>container</string>
+  </array>
   <key>platform-application</key>
   <true/>
   <key>com.apple.security.app-sandbox</key>
   <true/>
   <key>com.apple.security.network.client</key>
   <true/>
-  <!-- The daemon's root-owned logs and state, the kill switch in /var/tmp, adapted app Info.plists, and crash reports. -->
+  <!-- The daemon's root-owned logs and state, the kill switch in /var/tmp, adapted app Info.plists, and crash reports.
+       The sandbox compares real paths: /var is /private/var, and /var/jb leads to /private/preboot. -->
   <key>com.apple.security.exception.files.absolute-path.read-write</key>
   <array>
     <string>/private/var/tmp/</string>
     <string>/var/log/</string>
+    <string>/private/var/log/</string>
     <string>/var/lib/</string>
+    <string>/private/var/lib/</string>
     <string>/var/root/Library/encore-lite/</string>
+    <string>/private/var/root/Library/encore-lite/</string>
     <string>/var/jb/var/log/</string>
     <string>/var/jb/var/lib/</string>
   </array>
   <key>com.apple.security.exception.files.absolute-path.read-only</key>
   <array>
     <string>/Applications/</string>
+    <string>/private/preboot/</string>
     <string>/var/containers/Bundle/Application/</string>
     <string>/private/var/containers/Bundle/Application/</string>
     <string>/private/var/mobile/Library/Logs/CrashReporter/</string>
