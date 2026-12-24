@@ -41,14 +41,22 @@ _$sScI4next9isolation7ElementQzSgScA_pSgYi_tYa7FailureQzYKFTjTu:
 .p2align 2
 .globl _encore_async_stub
 _encore_async_stub:
-    mov x0, #0              // nil / zero result (correct for the common optional/Void returns)
+    // x22 = our context (its size is the FP's below). Zero every slot past the frame header
+    // ([0]=Parent, [8]=ResumeParent) so the continuation reads a nil result and, for a throwing
+    // async, no error (the error sits at a function-specific offset inside this context).
+    add x9, x22, #16
+    mov x10, #(1024 - 16)
+0:  str xzr, [x9], #8
+    subs x10, x10, #8
+    b.ne 0b
+    mov x0, #0             // nil / zero result for callees that return it in registers
     mov x1, #0
-    ldr x16, [x22, #8]     // context->ResumeParent
-    br x16                  // tail-call it with x22 unchanged
+    ldr x16, [x22, #8]    // context->ResumeParent
+    br x16                 // tail-call it with x22 unchanged
 
 .data
 .p2align 2
 .globl _encore_async_fp_stub
 _encore_async_fp_stub:
     .long _encore_async_stub - .
-    .long 128              // context size: enough for the caller's Parent/ResumeParent slots
+    .long 1024            // context size: large enough to cover a callee's result/error slots
