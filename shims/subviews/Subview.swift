@@ -104,6 +104,9 @@ extension Group {
 // iOS 16 uses NavigationBarItem.TitleDisplayMode for the inline title.
 public struct ToolbarTitleDisplayMode {
     var isLarge = false
+    var isInlineLarge = false
+    public static var automatic: Self { Self(isLarge: true) }
+    public static var inlineLarge: Self { Self(isInlineLarge: true) }
     public static var inline: Self { Self() }
     public static var large: Self {
         @_silgen_name("$s7SwiftUI23ToolbarTitleDisplayModeV5largeACvgZ") get { Self(isLarge: true) }
@@ -123,8 +126,13 @@ extension View {
 
 // Leave hardware key events with UIKit on iOS 16. The controls retain their
 // touch and software keyboard behavior.
-public struct KeyPress {
-    public struct Phases: OptionSet, Sendable {
+public struct KeyPress: Sendable, CustomDebugStringConvertible {
+    public var characters: String { String(key.character) }
+    public var debugDescription: String { "KeyPress(\(characters))" }
+    public struct Phases: OptionSet, Sendable, CustomDebugStringConvertible {
+        public static let up = Phases(rawValue: 4)
+        public static let all: Phases = [.down, .repeat, .up]
+        public var debugDescription: String { "KeyPress.Phases(\(rawValue))" }
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
         public static let down = Phases(rawValue: 1)
@@ -279,8 +287,8 @@ private struct ElementTraits: _ViewTraitKey {
     }
 }
 
-public struct SensoryFeedback {
-    public struct Weight {
+public struct SensoryFeedback: Equatable, Sendable {
+    public struct Weight: Equatable, Sendable {
         let style: UIImpactFeedbackGenerator.FeedbackStyle
         public static var light: Self { Self(style: .light) }
         public static var medium: Self { Self(style: .medium) }
@@ -288,7 +296,7 @@ public struct SensoryFeedback {
         public static var heavy: Self { Self(style: .heavy) }
         #endif
     }
-    public struct Flexibility {
+    public struct Flexibility: Equatable, Sendable {
         let style: UIImpactFeedbackGenerator.FeedbackStyle
         public static var soft: Self { Self(style: .soft) }
         #if ENCORE_MOBILE
@@ -383,7 +391,7 @@ public struct ContentMarginPlacement {
     public static var scrollIndicators: Self { Self(indicatorsOnly: true) }
 }
 
-public struct ScrollAnchorRole: Equatable {
+public struct ScrollAnchorRole: Hashable, Sendable {
     private let kind: UInt8
     public static var alignment: Self { Self(kind: 0) }
     public static var initialOffset: Self { Self(kind: 1) }
@@ -487,7 +495,8 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
 }
 
 public protocol CustomHoverEffect {}
-public struct AutomaticHoverEffect: CustomHoverEffect {}
+public struct AutomaticHoverEffect: CustomHoverEffect, Sendable { public init() {} }
+public struct EmptyHoverEffect: CustomHoverEffect, Sendable {}
 extension CustomHoverEffect where Self == AutomaticHoverEffect {
     public static var automatic: Self { Self() }
 }
@@ -510,6 +519,7 @@ public struct EffectParameters: VisualEffect, Equatable {
     var angle = Angle.zero
     var transform = CGAffineTransform.identity
     var blur: CGFloat = 0
+    var brightness = 0.0, contrast = 1.0, grayscale = 0.0, saturation = 1.0, hue = Angle.zero, blend = BlendMode.normal
     public var parameters: Self { self }
 }
 public struct EmptyVisualEffect: VisualEffect {
@@ -543,6 +553,12 @@ extension VisualEffect {
     }
 }
 
+private struct EffectColors: ViewModifier {
+    let p: EffectParameters
+    func body(content: Content) -> some View {
+        content.brightness(p.brightness).contrast(p.contrast).grayscale(p.grayscale).saturation(p.saturation).hueRotation(p.hue).blendMode(p.blend)
+    }
+}
 private struct GeometryEffectReader<Effect: VisualEffect>: ViewModifier {
     let effect: @Sendable (EmptyVisualEffect, GeometryProxy) -> Effect
     var current = SwiftUI.State(initialValue: EffectParameters())
@@ -550,6 +566,7 @@ private struct GeometryEffectReader<Effect: VisualEffect>: ViewModifier {
         let p = current.wrappedValue
         content.blur(radius: p.blur).opacity(p.opacity).scaleEffect(x: p.sx, y: p.sy, anchor: p.anchor)
             .rotationEffect(p.angle, anchor: p.anchor).transformEffect(p.transform)
+            .modifier(EffectColors(p: p))
             .offset(x: p.x, y: p.y)
             .onGeometryChange(for: EffectParameters.self) { [effect] proxy in
                 effect(EmptyVisualEffect(), proxy).parameters
@@ -838,6 +855,8 @@ extension View {
 public struct ListSectionSpacing {
     let value: CGFloat
     public static func custom(_ value: CGFloat) -> Self { Self(value: value) }
+    public static var `default`: Self { Self(value: 35) }
+    public static var compact: Self { Self(value: 17) }
 }
 
 public struct ListSectionSpacingTraitKey: _ViewTraitKey, EnvironmentKey {
@@ -845,10 +864,8 @@ public struct ListSectionSpacingTraitKey: _ViewTraitKey, EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    public var encoreListSpacing: ListSectionSpacing? {
-        @_silgen_name("$s7SwiftUI17EnvironmentValuesV18listSectionSpacingAA04ListfG0VSgvg")
+    public var listSectionSpacing: ListSectionSpacing? {
         get { self[ListSectionSpacingTraitKey.self] }
-        @_silgen_name("$s7SwiftUI17EnvironmentValuesV18listSectionSpacingAA04ListfG0VSgvs")
         set { self[ListSectionSpacingTraitKey.self] = newValue }
     }
 }

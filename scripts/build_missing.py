@@ -4,6 +4,7 @@
 compile_objects(work, modern) returns the objects for EncoreApps16, or for EncoreModern16 (modern=True), which
 takes only what is not written against iOS 16's SwiftUI. build_local_compat.py and build_modern_compat.py link them.
 """
+import os
 import re
 import subprocess
 import sys
@@ -169,9 +170,10 @@ def compile_objects(work, modern=False):
                                  ('TranslationTask', 'EncoreTranslationPorted', '_Translation_SwiftUI')):
             sw(mod, ['swiftui/ported/%s.swift' % source], source + '.o', abi)
     else:
+        # The generated names of an app's pictures: a type whose name the SDK keeps to itself.
+        module('DeveloperToolsSupport', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'Styles',
-                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Conformances', 'Paths',
-                                    'AccessibilityEnabled', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'AnimatorModifiers',
+                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
@@ -245,6 +247,8 @@ def name_the_rest(objects, work):
     in an extension here is mangled differently from Apple's, declared in the type. Matched by meaning. Protocol witness tables
     that apps name directly are resilient on our side, so the compiler emits none: WitnessTables.c fills them in at load."""
     wanted = set((SRC / 'wanted.txt').read_text().split())
+    if os.environ.get('ENCORE_WANTED'):         # more names to look for while working on the library
+        wanted |= set(Path(os.environ['ENCORE_WANTED']).read_text().split())
     have = set().union(*(defined(o) for o in objects if str(o).endswith('.o')))
     todo = sorted(wanted - have)
     names = [n for n in have if n.startswith('_$s')]
