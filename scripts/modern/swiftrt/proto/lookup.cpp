@@ -61,6 +61,11 @@ const GenericParamDescriptor swift::ImplicitGenericParamDescriptors[MaxNumImplic
 #undef D
 };
 
+extern "C" bool encore_fast_conformance(const void *type, const void *protocol, const void **answer);      // conformances.cpp
+#ifdef ENCORE_CHECK_CONFORMANCES
+extern "C" void encore_conformance_mismatch(const void *type, const void *protocol, const void *ours, const void *real);
+#endif
+
 namespace {
 
 // ------------------------------------------------------------------------------------------- substitutions
@@ -772,7 +777,17 @@ const ContextDescriptor *packContext(const void *callback, const void *const *&a
 const WitnessTable *(*originalConformsToProtocol)(const Metadata *, const void *);
 
 const WitnessTable *conformsToProtocol(const Metadata *type, const void *protocol) {
-  if (!((uintptr_t)type & 1)) return originalConformsToProtocol(type, protocol);
+  if (!((uintptr_t)type & 1)) {
+    const void *answer;
+    if (encore_fast_conformance(type, protocol, &answer)) {
+#ifdef ENCORE_CHECK_CONFORMANCES      // for tests: every answer against the runtime's own
+      auto real = originalConformsToProtocol(type, protocol);
+      if (real != answer) encore_conformance_mismatch(type, protocol, answer, real);
+#endif
+      return (const WitnessTable *)answer;
+    }
+    return originalConformsToProtocol(type, protocol);
+  }
   auto pack = MetadataPackPointer(reinterpret_cast<const Metadata *const *>((uintptr_t)type & ~(uintptr_t)1));
   std::vector<const WitnessTable *> tables;
   for (size_t i = 0, e = reinterpret_cast<const size_t *>(pack.getElements())[-1]; i < e; ++i) {

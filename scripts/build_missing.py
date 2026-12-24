@@ -114,8 +114,10 @@ def compile_objects(work, modern=False):
         # The type-name decoder of EncoreModern16 (see build_proto.py), behind frameworks/AppIntentsLookup.c here.
         private = ['-DSWIFT_INLINE_NAMESPACE=__encore', '-fvisibility-inlines-hidden',
                    '-Dencore_resolve_type_name=encore_decode_type_name']
+        if os.environ.get('ENCORE_CHECK_CONFORMANCES'):     # a test build, linked with something that writes differences down
+            private.append('-DENCORE_CHECK_CONFORMANCES')
         support, demangling = rt / 'stdlib/public/LLVMSupport', rt / 'lib/Demangling'
-        decoder = [proto / 'lookup.cpp', support / 'SmallVector.cpp', support / 'ErrorHandling.cpp',
+        decoder = [proto / 'lookup.cpp', proto / 'conformances.cpp', support / 'SmallVector.cpp', support / 'ErrorHandling.cpp',
                    *(demangling / (n + '.cpp') for n in ('Demangler', 'ManglingUtils', 'Punycode', 'Remangler', 'OldRemangler',
                                                          'NodeDumper', 'NodePrinter', 'DemanglingErrorHandling', 'CrashReporter'))]
         parts = ['lookup_%s.part' % source.stem for source in decoder]

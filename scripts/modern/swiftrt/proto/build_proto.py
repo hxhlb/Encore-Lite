@@ -140,7 +140,7 @@ def build():
             *['/' + h for h in headers])
     private = ['-DSWIFT_INLINE_NAMESPACE=__encore', '-DNDEBUG', '-fvisibility-inlines-hidden']
     parts = []
-    for source in [HERE / 'lookup.cpp', support / 'SmallVector.cpp', support / 'ErrorHandling.cpp'] + [demangling / (n + '.cpp') for n in (
+    for source in [HERE / 'lookup.cpp', HERE / 'conformances.cpp', support / 'SmallVector.cpp', support / 'ErrorHandling.cpp'] + [demangling / (n + '.cpp') for n in (
             'Demangler', 'ManglingUtils', 'Punycode', 'Remangler', 'OldRemangler', 'NodeDumper', 'NodePrinter',
             'DemanglingErrorHandling', 'CrashReporter')]:
         obj = OUT / ('lookup_' + source.stem + '.part')
