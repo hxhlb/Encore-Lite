@@ -60,24 +60,3 @@ extension EncoreSwiftUIMissing::Shader.Argument {
     public static func image(_ image: Image) -> Self { Self(storage: .floats([])) }
 }
 
-// Drawn as the average of its colors: iOS 16 has no mesh gradient.
-@available(iOS 17.0, *)
-public struct MeshGradient: ShapeStyle {
-    public enum Locations { case points([SIMD2<Float>]), bezierPoints([SIMD2<Float>]) }
-    public enum Colors { case colors([Color]), resolvedColors([Color]) }
-    let color: Color
-    public init(width: Int, height: Int, locations: Locations, colors: Colors, background: Color, smoothsColors: Bool,
-                colorSpace: Gradient.ColorSpace) {
-        let all: [Color] = switch colors { case .colors(let c), .resolvedColors(let c): c }
-        var sum = (0.0, 0.0, 0.0, 0.0)
-        for one in all {
-            var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-            UIColor(one).getRed(&r, green: &g, blue: &b, alpha: &a)
-            sum = (sum.0 + r, sum.1 + g, sum.2 + b, sum.3 + a)
-        }
-        let n = Double(max(all.count, 1))
-        color = all.isEmpty ? background : Color(.sRGB, red: sum.0 / n, green: sum.1 / n, blue: sum.2 / n, opacity: sum.3 / n)
-    }
-    public func _apply(to shape: inout _ShapeStyle_Shape) { color._apply(to: &shape) }
-    public static func _apply(to type: inout _ShapeStyle_ShapeType) { Color._apply(to: &type) }
-}
