@@ -275,6 +275,15 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
     };
+    // Patched by an older version, whose library had what this one leaves to iOS 16: the library that has it.
+    auto returnedTo = [&](const Import &e) -> std::string {
+        const std::string &n = e.name;
+        if (e.library != S.compatPath || inExports(n) || reexported(n)) return "";
+        for (auto &l : libs) if (l != S.compatPath && sys.has(l, n)) return l;
+        for (auto &o : found.overlay) if (o.second.count(n)) return "/usr/lib/swift/libswift" + o.first + ".dylib";
+        if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
+        return "";
+    };
     bool needsSwiftUI = false;
 
     std::set<std::string> directOverlays;
@@ -286,6 +295,7 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
             if (inOverlay(leaf, e.name) && !inExports(e.name) && !reexportOverlays.count(leaf)) directOverlays.insert(leaf);
         }
         std::string moved = movedProvider(e);
+        if (moved.empty() && !overlayLeaf(returnedTo(e)).empty()) moved = returnedTo(e);
         if (moved == kSwiftUI) needsSwiftUI = true;
         else if (!moved.empty() && !reexportOverlays.count(overlayLeaf(moved))) directOverlays.insert(overlayLeaf(moved));
     }
@@ -336,15 +346,14 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         if (!linked(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
+        if (std::string back = returnedTo(e); !back.empty()) { setOrdinal(data, e, overlayLeaf(back).empty() ? ordinalOf.at(back) : overlayOrdinal(back)); continue; }
         if (e.weak) {
             if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
             else { std::string moved = movedProvider(e); if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; } }
             continue;
         }
         if (e.library == S.compatPath && !inExports(n) && !reexported(n)) {     // from an older compat library
-            uint32_t provider = 0;
-            for (size_t i = 0; i < libs.size() && !provider; i++) if (libs[i] != S.compatPath && sys.has(libs[i], n)) provider = (uint32_t)i + 1;
-            if (provider) setOrdinal(data, e, provider); else setWeak(data, e, true);
+            setWeak(data, e, true);
             continue;
         }
         if (forced.count(n) && inExports(n)) { setOrdinal(data, e, compat); report.redirected++; continue; }
