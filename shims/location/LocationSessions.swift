@@ -51,6 +51,11 @@ public struct CLLocationUpdate: @unchecked Sendable {
     public var authorizationRestricted: Bool
     public var authorizationRequestInProgress: Bool
     public var serviceSessionRequired: Bool { false }
+    public var insufficientlyInUse: Bool { false }
+    public var locationUnavailable: Bool { location == nil && !authorizationDenied && !authorizationRestricted }
+    /// Not moving; iOS 16 tells the speed only.
+    public var stationary: Bool { location.map { $0.speed >= 0 && $0.speed < 0.1 } ?? false }
+    public var isStationary: Bool { stationary }
 
     public struct Updates: AsyncSequence, Sendable {
         public typealias Element = CLLocationUpdate

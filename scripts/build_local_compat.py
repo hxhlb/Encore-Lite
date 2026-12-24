@@ -186,7 +186,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
         objects.append(work / 'controls.o')
         run(common + catalyst + ['-Xfrontend', '-disable-autolink-frameworks', '-module-name', 'CoreLocationSeam',
                                  '-module-abi-name', 'CoreLocation', '-emit-object',
-                                 '-import-objc-header', ROOT / 'shims/location/LocationSessions.h', ROOT / 'shims/location/LocationSessions.swift', '-o', 'location.o'])
+                                 '-import-objc-header', ROOT / 'shims/location/LocationSessions.h', ROOT / 'shims/location/LocationSessions.swift', ROOT / 'shims/location/Monitor.swift', '-o', 'location.o'])
         target_platform(work / 'location.o')
         objects.append(work / 'location.o')
         run(common + desktop + ['-module-name', 'FinanceKit', '-emit-object',

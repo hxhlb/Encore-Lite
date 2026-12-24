@@ -301,7 +301,7 @@ def compile_objects(work, modern=False):
        extra=('-import-objc-header', str(SRC / 'frameworks/AuthenticationServices.h')))
     if not modern:
         for source, abi, flags in (('Charts', 'Charts', cat), ('ChartsScroll', 'Charts', cat), ('CameraCapture', '_AVKit_SwiftUI', cat), ('ExportStates', 'AVFoundation', cat),
-                                   ('PhotosPickerMode', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk)):
+                                   ('PhotosPickerMode', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk), ('FoundationMore', 'Foundation', desk), ('Recurrence', 'Foundation', desk)):
             sw('Encore' + source, ['frameworks/%s.swift' % source], source + '.o', abi, flags, extra=checks_off + noauto)
     sw('EncoreAppIntentsAdditions', ['frameworks/AppIntents.swift'], 'AppIntents.o', 'AppIntents')
     for source in ('VisionBridge.m', 'RoomPlanView.c', 'AuthenticationServicesCompat.m'):
