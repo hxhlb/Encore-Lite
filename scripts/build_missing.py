@@ -181,11 +181,12 @@ def compile_objects(work, modern=False):
         parts = ['lookup_%s.part' % source.stem for source in decoder]
         with ThreadPoolExecutor(4) as pool:
             jobs = [pool.submit(run, [*cxx, SRC / 'runtime/VariadicGenerics.cpp', '-o', 'VariadicGenerics.o']),
+                    pool.submit(run, [*cxx, SRC / 'runtime/ClassNames.cpp', '-o', 'ClassNames.o']),
                     *(pool.submit(run, [*cxx, *private, source, '-o', part]) for source, part in zip(decoder, parts))]
             for job in jobs:
                 job.result()
         run(['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_decode_type_name', *parts, '-o', 'TypeNameDecoder.o'])
-        objects += [work / 'VariadicGenerics.o', work / 'TypeNameDecoder.o']
+        objects += [work / 'VariadicGenerics.o', work / 'ClassNames.o', work / 'TypeNameDecoder.o']
         # RangeSet (iOS 18): Apple's sources with build_proto.py's one patch, as EncoreModern16 has them.
         for name in ('RangeSet', 'RangeSetRanges', 'DiscontiguousSlice'):
             text = (rt / 'stdlib/public/core' / (name + '.swift')).read_text()

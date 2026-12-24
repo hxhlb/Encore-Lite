@@ -3,11 +3,16 @@ import UIKit
 
 public nonisolated(unsafe) var encoreContentProvider: (() -> Any)? = nil
 
+#if ENCORE_MOBILE
+@_silgen_name("encore_window_group") private func encoreWindowGroup(_ identifier: NSString?)     // mobile/SceneIdentifier.m
+#endif
+
 extension WindowGroup {
   @_silgen_name("$s7SwiftUI11WindowGroupV2id5title11lazyContentACyxGSSSg_AA4TextVSgxyctcfC")
   public init(encoreID id: String?, title: Text?, lazyContent: @escaping () -> Content) {
     #if ENCORE_MOBILE
     let lazyContent = trackedBuilder(lazyContent)
+    encoreWindowGroup(id as NSString?)
     #else
     encoreContentProvider = { lazyContent() }
     #endif

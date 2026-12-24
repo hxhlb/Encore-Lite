@@ -4,11 +4,11 @@
 // Module SwiftUI (module-abi-name).
 import SwiftUI
 
-public class LimitedAvailabilityConfigurationBase {
+public class EncoreConfigurationBase {
     func make(_ widget: _GraphValue<LimitedAvailabilityConfiguration>, _ inputs: _WidgetInputs) -> _WidgetOutputs { fatalError() }
 }
 
-private final class ConfigurationBox<Base: WidgetConfiguration>: LimitedAvailabilityConfigurationBase {
+private final class ConfigurationBox<Base: WidgetConfiguration>: EncoreConfigurationBase {
     let base: Base
     init(_ base: Base) { self.base = base }
     override func make(_ widget: _GraphValue<LimitedAvailabilityConfiguration>, _ inputs: _WidgetInputs) -> _WidgetOutputs {
@@ -19,7 +19,7 @@ private final class ConfigurationBox<Base: WidgetConfiguration>: LimitedAvailabi
 private struct BoxContent<Base: WidgetConfiguration>: Hashable {}
 
 @frozen public struct LimitedAvailabilityConfiguration: WidgetConfiguration {
-    @usableFromInline nonisolated(unsafe) var storage: LimitedAvailabilityConfigurationBase
+    @usableFromInline nonisolated(unsafe) var storage: EncoreConfigurationBase
     nonisolated init<Base: WidgetConfiguration>(_ base: Base) { storage = ConfigurationBox(base) }
     nonisolated fileprivate subscript<Base: WidgetConfiguration>(content: BoxContent<Base>) -> Base { (storage as! ConfigurationBox<Base>).base }
 

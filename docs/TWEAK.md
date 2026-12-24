@@ -62,6 +62,13 @@ library iOS 16 lacks and was gone after 45 ms, before the helper, which looked e
 Since 0.4.2 the helper watches while SpringBoard starts the app, freezes it at once, and finds dyld in its memory by itself. That is inferred from
 crash reports; it has not run on such a phone. On the iPhone X it gives the same files as before, in a tenth of the time.
 
+## Changing an app's own pages
+
+Swift 5.7 has to be told about types with parameter packs by changing flags in the app's read-only pages (`writeImage` in `packs.cpp`). Until
+0.4.1 another page was mapped over them. A12 and later refuse that for signed code and take every permission from the page in the process:
+Claude crashed on an M1 iPad, which looked like a shortage of memory first. The pages are changed in place now, with the other threads
+paused. It has run on the iPhone X only, where the old way worked too.
+
 ## Opened before it is ready
 
 `EncoreLaunch` holds an app back until it is adapted. An app that could not be adapted opens, says why, and most likely closes at once with

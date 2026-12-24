@@ -172,42 +172,62 @@ const TypeGenericContextDescriptorHeader &typeHeader(const TypeContextDescriptor
 
 pthread_mutex_t pageLock = PTHREAD_MUTEX_INITIALIZER;
 
-// Write over read-only image memory, often on a __TEXT page that also holds code, so the page must never lose execute
-// permission (other threads, or this one later, run on it): patch a private copy, give it the original protection, and
-// remap it over the page in one step. Call with pageLock held.
+// The other threads of the process, paused. Between the two calls nothing may be called that takes a lock one of them can hold:
+// kernel calls only, through pointers that are bound already.
+class OtherThreads {
+  thread_act_array_t threads = nullptr;
+  mach_msg_type_number_t count = 0;
+  thread_t self = mach_thread_self();
+
+public:
+  void pause(decltype(&thread_suspend) suspend) {
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) { threads = nullptr; count = 0; }
+    for (mach_msg_type_number_t i = 0; i < count; i++)
+      if (threads[i] != self && suspend(threads[i]) != KERN_SUCCESS) threads[i] = self;     // it has ended: do not resume it
+  }
+  void resume(decltype(&thread_resume) resume) {
+    for (mach_msg_type_number_t i = 0; i < count; i++) if (threads[i] != self) resume(threads[i]);
+    for (mach_msg_type_number_t i = 0; i < count; i++) mach_port_deallocate(mach_task_self(), threads[i]);
+    if (threads) vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof *threads);
+    mach_port_deallocate(mach_task_self(), self);
+    threads = nullptr; count = 0;
+  }
+};
+
+// Write over read-only image memory, often on a __TEXT page that also holds code. Call with pageLock held.
+// The page is changed in place. Mapping another one over it is refused on A12 and later, where signed code may not be replaced,
+// and the kernel takes every permission from the page when it refuses: Claude crashed that way on an M1 iPad, and the retry that
+// was here before read the dead page. VM_PROT_COPY is the way the kernel allows. The page loses its execute permission for a
+// moment, so the other threads wait.
 void writeImage(const void *where, const void *bytes, size_t length) {
+  static decltype(&vm_protect) volatile protectPage = vm_protect;
+  static decltype(&thread_suspend) volatile suspendThread = thread_suspend;
+  static decltype(&thread_resume) volatile resumeThread = thread_resume;
   while (length) {
-    vm_address_t at = (vm_address_t)where, page = at & ~(vm_address_t)(vm_page_size - 1);
+    vm_address_t at = (vm_address_t)where, page = at & ~(vm_address_t)(vm_page_size - 1), region = page;
     size_t part = page + vm_page_size - at < length ? page + vm_page_size - at : length;
-    // The VM calls below can fail transiently under memory pressure — the kernel reports
-    // "pmap_enter retried due to resource shortage" when a deeply generic app (e.g. Claude)
-    // instantiates a lot of metadata at once. Retry with a short backoff and only trap if it
-    // stays broken, instead of killing the app on the first hiccup.
-    for (int attempt = 0; ; attempt++) {
-      vm_address_t copy = 0, region = page;
-      vm_size_t regionSize = 0;
-      vm_region_basic_info_data_64_t info;
-      mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-      mach_port_t object = MACH_PORT_NULL;
-      vm_prot_t current, maximum;
-      kern_return_t kr = vm_region_64(mach_task_self(), &region, &regionSize, VM_REGION_BASIC_INFO_64,
-                                      (vm_region_info_t)&info, &count, &object);
-      if (kr == KERN_SUCCESS)
-        kr = vm_allocate(mach_task_self(), &copy, vm_page_size, VM_FLAGS_ANYWHERE);
-      if (kr == KERN_SUCCESS) {
-        memcpy((void *)copy, (const void *)page, vm_page_size);
-        memcpy((void *)(copy + (at - page)), bytes, part);
-        vm_address_t target = page;
-        kr = vm_protect(mach_task_self(), copy, vm_page_size, false, info.protection);
-        if (kr == KERN_SUCCESS)
-          kr = vm_remap(mach_task_self(), &target, vm_page_size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-                        mach_task_self(), copy, false, &current, &maximum, VM_INHERIT_COPY);
-        vm_deallocate(mach_task_self(), copy, vm_page_size);   // on success vm_remap took its own copy
-        if (kr == KERN_SUCCESS) break;
+    vm_size_t regionSize = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    if (vm_region_64(mach_task_self(), &region, &regionSize, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count,
+                     &object) != KERN_SUCCESS)
+      __builtin_trap();
+    auto protect = protectPage;
+    kern_return_t opened = KERN_FAILURE, closed = KERN_SUCCESS;
+    for (int attempt = 0; attempt < 64 && opened != KERN_SUCCESS; attempt++) {      // a failure leaves the page as it was
+      if (attempt) usleep(1000);
+      OtherThreads others;
+      if (info.protection & VM_PROT_EXECUTE) others.pause(suspendThread);
+      opened = protect(mach_task_self(), page, vm_page_size, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+      if (opened == KERN_SUCCESS) {
+        for (size_t i = 0; i < part; i++) ((volatile char *)at)[i] = ((const char *)bytes)[i];
+        closed = protect(mach_task_self(), page, vm_page_size, false, info.protection);
+        if (closed != KERN_SUCCESS) closed = protect(mach_task_self(), page, vm_page_size, false, VM_PROT_READ);
       }
-      if (attempt >= 256) __builtin_trap();                    // persistent, not a transient shortage
-      if (attempt < 8) sched_yield(); else usleep(1000);       // yield first, then give the kernel time to recover
+      others.resume(resumeThread);
     }
+    if (opened != KERN_SUCCESS || closed != KERN_SUCCESS) __builtin_trap();
     where = (const char *)where + part;
     bytes = (const char *)bytes + part;
     length -= part;
