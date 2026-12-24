@@ -130,6 +130,10 @@ public struct UITraitImageDynamicRange : UITraitDefinition {
   public static let defaultValue: UIImageDynamicRange = .unspecified
   public init() {}
 }
+public struct UITraitSceneCaptureState : UITraitDefinition {
+  public static let defaultValue: UISceneCaptureState = .unspecified
+  public init() {}
+}
 public struct UITraitTypesettingLanguage : UITraitDefinition {
   public static let defaultValue: Locale.Language? = nil
   public init() {}
@@ -282,6 +286,10 @@ extension UIMutableTraits {
   public var imageDynamicRange: UIImageDynamicRange {
     get { self[UITraitImageDynamicRange.self] }
     set { self[UITraitImageDynamicRange.self] = newValue }
+  }
+  public var sceneCaptureState: UISceneCaptureState {
+    get { self[UITraitSceneCaptureState.self] }
+    set { self[UITraitSceneCaptureState.self] = newValue }
   }
   public var typesettingLanguage: Locale.Language? {
     get { self[UITraitTypesettingLanguage.self] }
@@ -514,6 +522,19 @@ private func traitChanged(_ type: UITrait, from old: UITraitCollection, to new: 
     if key == ObjectIdentifier(UITraitUserInterfaceIdiom.self) { return old.userInterfaceIdiom != new.userInterfaceIdiom }
     if key == ObjectIdentifier(UITraitActiveAppearance.self) { return old.activeAppearance != new.activeAppearance }
     return false
+}
+
+extension UITraitCollection {
+    /// Nil stands for "not known before": every trait counts as changed then.
+    public func changedTraits(from traitCollection: UITraitCollection?) -> [UITrait] {
+        let all: [UITrait] = [
+            UITraitUserInterfaceIdiom.self, UITraitUserInterfaceStyle.self, UITraitLayoutDirection.self, UITraitDisplayScale.self, UITraitHorizontalSizeClass.self,
+            UITraitVerticalSizeClass.self, UITraitForceTouchCapability.self, UITraitPreferredContentSizeCategory.self, UITraitDisplayGamut.self,
+            UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self, UITraitLegibilityWeight.self, UITraitActiveAppearance.self,
+        ]
+        guard let old = traitCollection else { return all }
+        return all.filter { traitChanged($0, from: old, to: self) }
+    }
 }
 
 private func observeNativeTraits<Environment: UITraitEnvironment>(

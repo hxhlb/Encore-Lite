@@ -59,6 +59,7 @@ typedef NS_ENUM(NSInteger, UIForceTouchCapability) {
   UIForceTouchCapabilityUnavailable = 1,
   UIForceTouchCapabilityAvailable = 2
 };
+typedef NS_ENUM(NSInteger, UISceneCaptureState) { UISceneCaptureStateUnspecified = -1, UISceneCaptureStateInactive = 0, UISceneCaptureStateActive = 1 };
 typedef NS_ENUM(NSInteger, UIImageDynamicRange) {
   UIImageDynamicRangeUnspecified = -1,
   UIImageDynamicRangeStandard = 0,

@@ -1,5 +1,6 @@
 // Hand-written declarations for UIKitSwift.swift and stub/TraitStub.swift. Module UIKit is what those declare, so
 // the SDK's UIKit cannot be imported (same approach as shims/trait-storage/Traits.h).
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 NS_ASSUME_NONNULL_BEGIN
 
@@ -24,20 +25,25 @@ typedef NS_ENUM(NSInteger, UIUserInterfaceSizeClass) {
 
 @interface UIImage : NSObject
 @end
-@interface UIView : NSObject
+// The registrations on these four are installed by shims/mobile/TraitObserver.m.
+#define ENCORE_OBSERVES \
+    - (id)registerForTraitChanges:(NSArray *)traits withHandler:(void (^)(id, UITraitCollection *))handler NS_SWIFT_NAME(encoreRegister(_:handler:)); \
+    - (id)registerForTraitChanges:(NSArray *)traits withTarget:(id)target action:(SEL)action NS_SWIFT_NAME(encoreRegister(_:target:action:)); \
+    - (void)unregisterForTraitChanges:(id)registration NS_SWIFT_NAME(encoreUnregister(_:));
+@interface UIView : NSObject <UITraitEnvironment>
+ENCORE_OBSERVES
+@end
+@interface UIWindowScene : NSObject <UITraitEnvironment>
+ENCORE_OBSERVES
 @end
 @interface NSTextAttachment : NSObject
 @end
 
-// UIViewController is UITraitEnvironment. The two methods are installed by shims/mobile/TraitObserver.m.
 @interface UIViewController : NSObject <UITraitEnvironment>
-- (id)registerForTraitChanges:(NSArray *)traits withHandler:(void (^)(id, UITraitCollection *))handler
-    NS_SWIFT_NAME(encoreRegister(_:handler:));
-- (id)registerForTraitChanges:(NSArray *)traits withTarget:(id)target action:(SEL)action
-    NS_SWIFT_NAME(encoreRegister(_:target:action:));
-- (void)unregisterForTraitChanges:(id)registration NS_SWIFT_NAME(encoreUnregister(_:));
+ENCORE_OBSERVES
 @end
-@interface UIPresentationController : NSObject
+@interface UIPresentationController : NSObject <UITraitEnvironment>
+ENCORE_OBSERVES
 @property (nonatomic, copy, nullable) UITraitCollection *overrideTraitCollection;
 @end
 
@@ -65,12 +71,25 @@ typedef void (^UIActionHandler)(__kindof UIAction *action);
 @end
 
 // Classes this library defines itself (UIKitClasses.m).
+typedef NS_ENUM(NSInteger, UICornerCurve) { UICornerCurveAutomatic, UICornerCurveCircular, UICornerCurveContinuous };
+typedef NS_OPTIONS(NSUInteger, UIRectCorner) { UIRectCornerTopLeft = 1, UIRectCornerTopRight = 2, UIRectCornerBottomLeft = 4, UIRectCornerBottomRight = 8, UIRectCornerAllCorners = ~0UL };
+typedef struct { CGFloat top, left, bottom, right; } UIEdgeInsets;
+@interface UIBezierPath : NSObject
+@end
 __attribute__((objc_runtime_name("UIShape")))
 @interface EncoreShape : NSObject
 + (EncoreShape *)circleShape;
++ (EncoreShape *)rectShape;
++ (EncoreShape *)capsuleShape;
++ (EncoreShape *)rectShapeWithCornerRadius:(CGFloat)radius NS_SWIFT_NAME(rounded(_:));
++ (EncoreShape *)fixedRectShapeWithRect:(CGRect)rect cornerRadius:(CGFloat)radius NS_SWIFT_NAME(fixed(_:_:));
++ (EncoreShape *)shapeWithBezierPath:(id)path NS_SWIFT_NAME(path(_:));
+- (BOOL)isSameShape:(EncoreShape *)other NS_SWIFT_NAME(isSame(_:));
+- (EncoreShape *)shapeByApplyingInset:(CGFloat)amount NS_SWIFT_NAME(inset(_:));
 @end
 @interface UIHoverStyle : NSObject
 + (instancetype)styleWithEffect:(nullable id)effect shape:(nullable id)shape NS_SWIFT_NAME(init(encoreEffect:shape:));
+@property (nonatomic, nullable) id shape NS_SWIFT_NAME(encoreShape);
 @end
 @interface UITextItemMenuPreview : NSObject
 + (instancetype)defaultPreview NS_SWIFT_NAME(init(encoreDefault:));
@@ -82,7 +101,10 @@ __attribute__((objc_runtime_name("UIShape")))
 @end
 @interface UIZoomTransitionSourceViewProviderContext : NSObject
 @end
+@interface UIZoomTransitionAlignmentRectContext : NSObject
+@end
 @interface UIZoomTransitionOptions : NSObject
+@property (nonatomic, copy, nullable) CGRect (^alignmentRectProvider)(id context) NS_SWIFT_NAME(encoreAlignmentRect);
 @end
 @interface UIViewControllerTransition : NSObject
 + (instancetype)crossDissolveTransition NS_SWIFT_NAME(encoreCrossDissolve());

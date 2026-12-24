@@ -62,6 +62,10 @@ static EncoreShape *shape(NSInteger kind, CGFloat radius) {
     made.inset += amount;
     return made;
 }
+- (BOOL)isSameShape:(EncoreShape *)other {
+    return self.kind == other.kind && self.cornerRadius == other.cornerRadius && self.inset == other.inset && CGRectEqualToRect(self.fixedRect, other.fixedRect)
+        && (self.path == other.path || [self.path isEqual:other.path]);
+}
 - (instancetype)shapeByApplyingInsets:(UIEdgeInsets)insets { return [self shapeByApplyingInset:insets.top]; }
 - (id)copyWithZone:(NSZone *)zone {
     EncoreShape *made = shape(self.kind, self.cornerRadius);
@@ -145,6 +149,15 @@ RUNTIME(UIZoomTransitionOptions)
     copy.dimmingVisualEffect = self.dimmingVisualEffect;
     return copy;
 }
+@end
+
+// Handed to the alignment provider by the zoom transition, which iOS 16 does not have.
+RUNTIME(UIZoomTransitionAlignmentRectContext)
+@interface EncoreZoomAlignmentContext : NSObject
+@property (nonatomic, strong) UIViewController *zoomedViewController;
+@property (nonatomic, strong) UIView *sourceView;
+@end
+@implementation EncoreZoomAlignmentContext
 @end
 
 // iOS 16 draws its own modal styles but has no zoom transition: zoom keeps the default presentation.

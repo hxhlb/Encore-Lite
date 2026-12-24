@@ -154,6 +154,10 @@ def compile_objects(work, modern=False):
                         '-import-objc-header', SRC / 'uikit/UIKitSeam.h', '-emit-object', SRC / 'uikit/UIKitSwift.swift', '-o', 'UIKitSwift.o'])
     done('UIKitSwift.o', False)
     sw('EncoreUIKitOverlay', ['uikit/UIKitOverlay.swift'], 'UIKitOverlay.o')
+    if not modern:
+        sw('EncoreUIKitMore', ['uikit/%s.swift' % n for n in ('EmptyStates', 'ImageEffects', 'UIKitMore')], 'uikit-more.o', 'UIKit',
+           extra=checks_off + ['-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'AppKit'])
+        c('uikit/EmptyStates.m')
     sw('EncoreStoreKitAdditions', ['uikit/StoreKitAdditions.swift'], 'StoreKitAdditions.o')
     sw('AccessibilityNotificationSeam', ['uikit/AccessibilityNotifications.swift'], 'AccessibilityNotifications.o', 'Accessibility', desk)
     sw('AccessibilityAttributeSeam', ['uikit/AccessibilityAttributes.swift'], 'AccessibilityAttributes.o', 'Accessibility', desk)
@@ -227,7 +231,9 @@ def compile_objects(work, modern=False):
         tbd = work / 'EncoreUIFoundation.tbd'
         tbd.write_text("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n"
                        "install-name: '/System/Library/PrivateFrameworks/UIFoundation.framework/UIFoundation'\n"
-                       "exports:\n  - targets: [ arm64-macos ]\n    objc-classes: [ UIFont, UIFontDescriptor ]\n...\n")
+                       "exports:\n  - targets: [ arm64-macos ]\n    objc-classes: [ UIFont, UIFontDescriptor ]\n"
+                       "    symbols: [ %s ]\n...\n" % ', '.join('_UIFont' + n for n in (
+                           'WeightBlack', 'WeightBold', 'WeightHeavy', 'WeightLight', 'WeightMedium', 'WeightRegular', 'WeightSemibold', 'WeightThin', 'WeightUltraLight')))
         objects.append(tbd)
     settle()
     compilers.shutdown()
@@ -257,6 +263,13 @@ def name_the_rest(objects, work):
     ours = {}
     for name, demangled in zip(names, text):
         ours.setdefault(meaning(demangled), []).append(name)
+    # Apps name the table of a type that conforms to a protocol of its own framework. Here the two are in different modules when
+    # the protocol is one that iOS 16 has, and then the compiler makes no table to name.
+    for name, demangled in zip(names, text):
+        if name.endswith('Mc') and re.match(r'protocol conformance descriptor for (?:\w+::)?(\w+)\.[\w.]+ : \1\.\w+ in \1$', OWN_MODULES.sub('SwiftUI', demangled)):
+            if name[:-2] + 'WP' not in have and name[:-2] + 'WP' not in wanted:
+                todo.append(name[:-2] + 'WP')
+                text.append('')
     lines, tables, left = [], [], []
     for name, demangled in zip(todo, text[len(names):]):
         found = [n for n in ours.get(meaning(demangled), []) if not re.search(r'(Tf\d|Tm|TA|WO[a-z])', n)]

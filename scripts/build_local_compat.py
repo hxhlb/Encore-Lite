@@ -272,11 +272,22 @@ def compile_all(work, *, mobile=False, diagnostics=()):
 
 
 def absent_imports(listing):
-    """Mandatory imports that no iOS 16 library exports. One of them keeps every app from launching."""
-    known = set()
-    for tbd in (ROOT / 'build/sdk131/ios16_tbds').glob('*.tbd'):
-        known.update(re.findall(r'[\w$.]+', tbd.read_text()))
-    return [name for name in re.findall(r'\(undefined\) external (\S+) \(from ', listing) if name not in known]
+    """Mandatory imports that iOS 16 does not have in the library they are bound to. One of them keeps every app from launching."""
+    folder, names = ROOT / 'build/sdk131/ios16_tbds', {}
+
+    def exported(library):
+        if library not in names:
+            files = [f for f in (folder / (library + '.tbd'), folder / (library + '.dylib.tbd')) if f.exists()]
+            text = files[0].read_text() if files else ''
+            names[library] = set()      # libraries can re-export each other
+            names[library] = set(re.findall(r'[\w$.]+', text))
+            for listed in re.findall(r'reexported-libraries:.*?libraries:\s*\[(.*?)\]', text, re.S):
+                for path in re.findall(r"'([^']+)'", listed):
+                    names[library] = names[library] | exported(Path(path).name.replace('.dylib', '') if not path.endswith('.dylib') else Path(path).stem)
+        return names[library]
+    return ['%s (%s)' % (name, library) for name, library in re.findall(r'\(undefined\) external (\S+) \(from ([^)]*)\)', listing)
+            if exported(library) and name not in exported(library) and name.replace('_OBJC_CLASS_$_', '') not in exported(library)
+            and name.replace('_OBJC_METACLASS_$_', '') not in exported(library)]
 
 
 def weaken_flat_imports(path):
