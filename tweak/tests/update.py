@@ -34,7 +34,8 @@ def as_good(name, fresh, updated):
     """The update may know better than a fresh patch: some apps name the wrong library for a weak import. A framework and its Swift
     overlay count as one, because the stub files do not say which of the two has a name when a Mac runs this."""
     leaf = lambda paths: {macho.lib_leaf(p).removeprefix('libswift') for p in paths}
-    return leaf(fresh) == leaf(updated) or all(name in ra.ios16_exports(p) for p in updated)
+    provides = lambda p: name in ra.ios16_exports(p) or p == pm.COMPAT and any(name in ra.ios16_exports(r) for r in ra.reexported_libraries(COMPAT_LIB))
+    return leaf(fresh) == leaf(updated) or all(map(provides, updated))
 
 
 def check(args):

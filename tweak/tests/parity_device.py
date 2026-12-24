@@ -114,7 +114,7 @@ def main():
     ap.add_argument('apps', nargs='*')
     a = ap.parse_args()
     phone('rm -rf %s; mkdir -p %s' % (DIR, DIR))
-    push(['encore-patch'], DIR, ROOT / 'build/tweak/device')
+    push(['encore-patch'], DIR, ROOT / 'build/tweak/device/iphoneos-arm')
     push(['data'], DIR, ROOT / 'build/tweak')
     push([COMPAT_LIB.name], DIR, COMPAT_LIB.parent)
     try:
