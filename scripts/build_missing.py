@@ -178,7 +178,7 @@ def compile_objects(work, modern=False):
     else:
         # The generated names of an app's pictures: a type whose name the SDK keeps to itself.
         module('DeveloperToolsSupport', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
-        sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'Styles',
+        sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
                                     'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')

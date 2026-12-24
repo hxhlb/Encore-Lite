@@ -54,9 +54,4 @@ extension EncoreSwiftUIMissing::Shader {
     public struct UsageType { public static var colorEffect: UsageType { UsageType() } }
     public func compile(as type: UsageType) async throws {}
 }
-@available(iOS 17.0, *)
-extension EncoreSwiftUIMissing::Shader.Argument {
-    public static func floatArray(_ values: [Float]) -> Self { Self(storage: .floats(values)) }
-    public static func image(_ image: Image) -> Self { Self(storage: .floats([])) }
-}
 
