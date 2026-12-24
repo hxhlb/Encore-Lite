@@ -686,10 +686,6 @@ extension View {
     public func accessibilityActions<C: View>(category: EncoreSwiftUIMissing::AccessibilityActionCategory, @ViewBuilder _ content: () -> C) -> some View {
         accessibilityActions(content)
     }
-    public func scrollTransition<E: VisualEffect>(topLeading: ScrollTransitionConfiguration, bottomTrailing: ScrollTransitionConfiguration, axis: Axis? = nil,
-                                                  transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> E) -> some View {
-        scrollTransition(topLeading, axis: axis, transition: transition)
-    }
 
     // The result type of this one is compiled into apps (it is inlinable in the SDK).
     public func writingToolsBehavior(_ behavior: EncoreSwiftUIMissing::WritingToolsBehavior) -> some View { environment(\.writingToolsBehavior, behavior) }

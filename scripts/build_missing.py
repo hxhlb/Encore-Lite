@@ -15,6 +15,28 @@ from apple_platform import target_platform
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'shims/missing'
+# Conformances iOS 16's own types gained later: the stand-in in borrowed/Borrowed.swift that has one, the protocol, and how Apple
+# mangles the type and the conformance.
+BORROWED = [
+    ('EncoreUUID', 'Comparable', '10Foundation4UUIDV', 'SLAA'),
+    ('EncoreAnimation', 'Hashable', '7SwiftUI9AnimationV', 'SHAA'),
+    ('EncoreKeyboardMode', 'Equatable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SQAA'),
+    ('EncoreKeyboardMode', 'Hashable', '7SwiftUI27ScrollDismissesKeyboardModeV', 'SHAA'),
+    ('EncoreButtonShape', 'Shape', '7SwiftUI17ButtonBorderShapeV', 'AA0E0AA'),
+    ('EncoreButtonShape', 'InsettableShape', '7SwiftUI17ButtonBorderShapeV', 'AA010InsettableE0AA'),
+    ('EncoreRenderer', 'Observable', '7SwiftUI13ImageRendererCyx', 'G11Observation10ObservableAA'),
+    ('EncoreCalendarIdentifier', 'CustomDebugStringConvertible', '10Foundation8CalendarV10IdentifierO', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreCollation', 'CustomDebugStringConvertible', '10Foundation6LocaleV9CollationV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreCurrency', 'CustomDebugStringConvertible', '10Foundation6LocaleV8CurrencyV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreLanguage', 'CustomDebugStringConvertible', '10Foundation6LocaleV12LanguageCodeV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreMeasurement', 'CustomDebugStringConvertible', '10Foundation6LocaleV17MeasurementSystemV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreNumbering', 'CustomDebugStringConvertible', '10Foundation6LocaleV15NumberingSystemV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreRegion', 'CustomDebugStringConvertible', '10Foundation6LocaleV6RegionV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreScript', 'CustomDebugStringConvertible', '10Foundation6LocaleV6ScriptV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreSubdivision', 'CustomDebugStringConvertible', '10Foundation6LocaleV11SubdivisionV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreVariant', 'CustomDebugStringConvertible', '10Foundation6LocaleV7VariantV', 's28CustomDebugStringConvertibleAA'),
+    ('EncoreStringIndex', 'CustomDebugStringConvertible', 'SS5IndexV', 's28CustomDebugStringConvertibles'),
+]
 
 
 def compile_objects(work, modern=False):
@@ -71,6 +93,35 @@ def compile_objects(work, modern=False):
             + (['-import-objc-header', str(SRC / header)] if header else [])
             + ['-emit-module', '-emit-module-path', name + '.swiftmodule', str(source)])
 
+    def borrow(source, name):
+        """Conformances written for a stand-in, given to the type it stands for: see BORROWED."""
+        def job():
+            run(swift + cat + noauto + checks_off + ['-module-name', 'EncoreBorrowed', '-emit-assembly', SRC / source, '-o', name + '.s'])
+            text, pointers = (work / (name + '.s')).read_text(), {}
+            labels = re.findall(r'^(_\$s\w+Mc):$', text, re.M)
+            demangled = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(labels), capture_output=True, text=True, check=True).stdout
+            records = {}
+            for label, line in zip(labels, demangled.splitlines()):
+                found = re.match(r'protocol conformance descriptor for (?:<\w+ .*?> )?EncoreBorrowed\.(\w+)(?:<\w+>)? : \w+\.(\w+) in ', line)
+                if found:
+                    records[found.groups()] = label
+            for stand_in, protocol, kind, conforms in BORROWED:
+                ours, real = records[stand_in, protocol], '_$s' + kind + conforms + 'Mc'
+                pointer = pointers.setdefault('_$s' + re.sub('Cyx', 'C', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
+                before, record = text.split('\n%s:\n' % ours)
+                protocol_line, type_line, table, flags, rest = record.split('\n', 4)
+                assert 'Mn-' in type_line and flags.startswith('\t.long\t'), (type_line, flags)
+                # The type is now named through a pointer to a descriptor in another library, which is kind 1 of a reference.
+                flags = '\t.long\t%d' % (int(flags.split()[1]) & ~0x38 | 1 << 3)
+                text = '\n'.join((before, ours + ':', protocol_line, '\t.long\t%s-%s-4' % (pointer, ours), table, flags, rest))
+                text = re.sub(re.escape(ours) + r'(?![\w$])', lambda _: real, text)
+            text += '\n\t.section\t__DATA,__const\n\t.p2align\t3\n' + ''.join('%s:\n\t.quad\t%s\n' % (l, k) for k, l in pointers.items())
+            (work / (name + '.s')).write_text(text)
+            run(['clang', '-target', 'arm64-apple-ios16.0-macabi', '-c', name + '.s', '-o', name + '.o'])
+            target_platform(work / (name + '.o'))
+        objects.append(work / (name + '.o'))
+        pending.append(compilers.submit(job))
+
     noauto = ['-Xfrontend', '-disable-autolink-frameworks']
     checks_off = ['-Xfrontend', '-disable-availability-checking']
 
@@ -100,7 +151,8 @@ def compile_objects(work, modern=False):
     run(swift + cat + noauto + checks_off + ['-module-name', 'CoreGraphics', '-Xfrontend', '-import-underlying-module',
                                              '-emit-object', SRC / 'runtime/CGSizeHashable.swift', '-o', 'CGSize.all.o'])
     target_platform(work / 'CGSize.all.o')
-    run(['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_$sSo6CGSizeVSH12CoreGraphicsMc', 'CGSize.all.o', '-o', 'CGSize.o'])
+    run(['ld', '-r', '-arch', 'arm64', *(a for t in ('6CGSize', '7CGPoint', '6CGRect', '8CGVector') if t == '6CGSize' or not modern
+                                         for a in ('-exported_symbol', '_$sSo%sVSH12CoreGraphicsMc' % t)), 'CGSize.all.o', '-o', 'CGSize.o'])
     objects.append(work / 'CGSize.o')
     if not modern:      # the newer stack already carries these from its own runtime objects
         c('runtime/PreviewLayout.c', cdesk, False)
@@ -213,6 +265,9 @@ def compile_objects(work, modern=False):
             (line.split() for line in (SRC / 'swiftui/aliases.txt').read_text().splitlines() if line.strip())))
         run(clang + desk + ['-c', 'swiftui-aliases.s', '-o', 'swiftui-aliases.o'])
         objects.append(work / 'swiftui-aliases.o')
+
+    if not modern:
+        borrow('borrowed/Borrowed.swift', 'Borrowed')
 
     # ---- iOS 16.1 to 16.4, for phones on an earlier one -----------------------------------------------------------
     if not modern:

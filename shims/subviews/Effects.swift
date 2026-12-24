@@ -1,6 +1,6 @@
 import SwiftUI
 
-// More of iOS 17's visual effects (Subview.swift has the protocol), and scroll transitions.
+// More of iOS 17's visual effects (Subview.swift has the protocol; ScrollTransitions.swift uses them too).
 extension VisualEffect {
     @_silgen_name("$s7SwiftUI12VisualEffectPAAE08rotationD0_6anchorQrAA5AngleV_AA9UnitPointVtF")
     public func encoreRotation(_ angle: Angle, anchor: UnitPoint) -> some VisualEffect {
@@ -23,40 +23,6 @@ extension VisualEffect {
     }
 }
 
-// Scrolled content is shown as it is when fully visible: iOS 16 does not report where a view is within its scroll view.
-@frozen public enum ScrollTransitionPhase: Hashable {
-    case topLeading, identity, bottomTrailing
-    public var value: Double { self == .topLeading ? -1 : self == .identity ? 0 : 1 }
-    public var isIdentity: Bool {
-        @_silgen_name("$s7SwiftUI21ScrollTransitionPhaseO10isIdentitySbvg") get { self == .identity }
-    }
-}
-public struct ScrollTransitionConfiguration {
-    public static var animated: Self { Self() }
-    public static func animated(_ animation: Animation = .default) -> Self { Self() }
-    public static var interactive: Self { Self() }
-    public static var identity: Self { Self() }
-    public func animation(_ animation: Animation) -> Self { self }
-    public static func encoreInteractive() -> Self { Self() }
-    @available(iOS 17.0, *)
-    public static func interactive(timingCurve: SwiftUI.UnitCurve = .easeInOut) -> Self { Self() }
-    public func threshold(_ threshold: Threshold) -> Self { self }
-    public struct Threshold {
-        public static var centered: Self { Self() }
-        public static var visible: Self { Self() }
-        public func interpolated(towards other: Self, amount: Double) -> Self { self }
-        public func inset(by distance: Double) -> Self { self }
-        public static var hidden: Self { Self() }
-        public static func visible(_ amount: Double) -> Self { Self() }
-    }
-}
-extension View {
-    @_silgen_name("$s7SwiftUI4ViewPAAE16scrollTransition_4axis10transitionQrAA06ScrollE13ConfigurationV_AA4AxisOSgqd__AA17EmptyVisualEffectV_AA0hE5PhaseOtYbctAA0lM0Rd__lF")
-    public func encoreScrollTransition<E: VisualEffect>(
-        _ configuration: ScrollTransitionConfiguration, axis: Axis?,
-        transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> E) -> some View { self }
-}
-
 public struct LiftHoverEffect: CustomHoverEffect { public init() {} }
 extension CustomHoverEffect where Self == LiftHoverEffect {
     public static var lift: Self { Self() }
@@ -77,17 +43,88 @@ extension VisualEffect {
         changed { $0.sx *= scale.width; $0.sy *= scale.height; $0.anchor = anchor }
     }
     public func offset(_ offset: CGSize) -> some VisualEffect { encoreTransform(CGAffineTransform(translationX: offset.width, y: offset.height)) }
-    // The perspective is lost: only the narrowing of the turned side is kept.
     public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center,
                                  anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some VisualEffect {
-        let narrow = max(0.001, abs(cos(angle.radians)))
-        return encoreTransform(axis.z != 0 ? CGAffineTransform(rotationAngle: angle.radians)
-                               : CGAffineTransform(scaleX: axis.y != 0 ? narrow : 1, y: axis.x != 0 ? narrow : 1))
+        changed { result in
+            let turn = EffectTurn(angle: angle, x: axis.x, y: axis.y, z: axis.z, anchor: anchor, anchorZ: anchorZ, perspective: perspective)
+            guard let first = result.turn, first.angle != .zero else { result.turn = turn; return }
+            if first.x == turn.x, first.y == turn.y, first.z == turn.z, first.anchor == turn.anchor { result.turn!.angle += angle } else { result.turn2 = turn }
+        }
     }
     @available(iOS 17.0, *)
-    public func colorEffect(_ shader: SwiftUI.Shader, isEnabled: Bool = true) -> some VisualEffect { self }
+    public func colorEffect(_ shader: SwiftUI.Shader, isEnabled: Bool = true) -> some VisualEffect {
+        changed { $0.shaders.append(EffectShader(shader, .zero, isEnabled) { AnyView($0.colorEffect(shader, isEnabled: isEnabled)) }) }
+    }
     @available(iOS 17.0, *)
-    public func distortionEffect(_ shader: SwiftUI.Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some VisualEffect { self }
+    public func distortionEffect(_ shader: SwiftUI.Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some VisualEffect {
+        changed { $0.shaders.append(EffectShader(shader, maxSampleOffset, isEnabled) { AnyView($0.distortionEffect(shader, maxSampleOffset: maxSampleOffset, isEnabled: isEnabled)) }) }
+    }
+    @available(iOS 17.0, *)
+    public func layerEffect(_ shader: SwiftUI.Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some VisualEffect {
+        changed { $0.shaders.append(EffectShader(shader, maxSampleOffset, isEnabled) { AnyView($0.layerEffect(shader, maxSampleOffset: maxSampleOffset, isEnabled: isEnabled)) }) }
+    }
+    public func transformEffect(_ transform: ProjectionTransform) -> some VisualEffect {
+        encoreTransform(CGAffineTransform(a: transform.m11, b: transform.m12, c: transform.m21, d: transform.m22, tx: transform.m31, ty: transform.m32))
+    }
+}
+
+/// A turn in space.
+struct EffectTurn: Equatable { var angle: Angle, x: CGFloat, y: CGFloat, z: CGFloat, anchor: UnitPoint, anchorZ: CGFloat, perspective: CGFloat }
+/// A shader in an effect. Its type is newer than this library's own code may name without a check of the system's version.
+struct EffectShader: Equatable {
+    let shader: Any, same: (Any) -> Bool, reach: CGSize, isEnabled: Bool, on: (AnyView) -> AnyView
+    init<S: Equatable>(_ shader: S, _ reach: CGSize, _ isEnabled: Bool, on: @escaping (AnyView) -> AnyView) {
+        (self.shader, self.reach, self.isEnabled, self.on) = (shader, reach, isEnabled, on)
+        same = { $0 as? S == shader }
+    }
+    static func == (a: Self, b: Self) -> Bool { a.reach == b.reach && a.isEnabled == b.isEnabled && a.same(b.shader) }
+}
+extension EffectParameters {
+    /// `amount` of the way from these to the others, as an animation between the two effects would show them.
+    func mixed(with other: Self, _ amount: Double) -> Self {
+        if amount >= 1 { return other }
+        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * amount }
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * amount }
+        func mix(_ a: Angle, _ b: Angle) -> Angle { .radians(mix(a.radians, b.radians)) }
+        func mix(_ a: EffectTurn?, _ b: EffectTurn?) -> EffectTurn? {
+            guard var turn = b ?? a else { return nil }
+            turn.angle = mix(a?.angle ?? .zero, b?.angle ?? .zero)
+            turn.perspective = mix(a?.perspective ?? turn.perspective, b?.perspective ?? turn.perspective)
+            return turn
+        }
+        var result = other
+        result.opacity = mix(opacity, other.opacity)
+        (result.x, result.y, result.sx, result.sy) = (mix(x, other.x), mix(y, other.y), mix(sx, other.sx), mix(sy, other.sy))
+        (result.angle, result.hue, result.blur) = (mix(angle, other.angle), mix(hue, other.hue), mix(blur, other.blur))
+        let (a, b) = (transform, other.transform)
+        result.transform = CGAffineTransform(a: mix(a.a, b.a), b: mix(a.b, b.b), c: mix(a.c, b.c), d: mix(a.d, b.d), tx: mix(a.tx, b.tx), ty: mix(a.ty, b.ty))
+        (result.brightness, result.contrast) = (mix(brightness, other.brightness), mix(contrast, other.contrast))
+        (result.grayscale, result.saturation) = (mix(grayscale, other.grayscale), mix(saturation, other.saturation))
+        (result.turn, result.turn2) = (mix(turn, other.turn), mix(turn2, other.turn2))
+        return result
+    }
+}
+private struct EffectTurns: ViewModifier {
+    let turn: EffectTurn?
+    func body(content: Content) -> some View {
+        let t = turn ?? EffectTurn(angle: .zero, x: 0, y: 1, z: 0, anchor: .center, anchorZ: 0, perspective: 1)
+        content.rotation3DEffect(t.angle, axis: (t.x, t.y, t.z), anchor: t.anchor, anchorZ: t.anchorZ, perspective: t.perspective)
+    }
+}
+private struct EffectShaders: ViewModifier {
+    let list: [EffectShader]
+    func body(content: Content) -> some View {
+        if list.isEmpty { content } else { list.reduce(AnyView(content)) { $1.on($0) } }
+    }
+}
+/// A view with an effect on it.
+struct EffectOutput: ViewModifier {
+    let p: EffectParameters
+    func body(content: Content) -> some View {
+        content.modifier(EffectShaders(list: p.shaders)).blur(radius: p.blur).opacity(p.opacity).scaleEffect(x: p.sx, y: p.sy, anchor: p.anchor)
+            .rotationEffect(p.angle, anchor: p.anchor).modifier(EffectTurns(turn: p.turn)).modifier(EffectTurns(turn: p.turn2)).transformEffect(p.transform)
+            .modifier(EffectColors(p: p)).offset(x: p.x, y: p.y)
+    }
 }
 
 public struct HighlightHoverEffect: CustomHoverEffect, Sendable { public init() {} }

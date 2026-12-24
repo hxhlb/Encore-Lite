@@ -522,6 +522,7 @@ public struct EffectParameters: VisualEffect, Equatable {
     var transform = CGAffineTransform.identity
     var blur: CGFloat = 0
     var brightness = 0.0, contrast = 1.0, grayscale = 0.0, saturation = 1.0, hue = Angle.zero, blend = BlendMode.normal
+    var turn: EffectTurn?, turn2: EffectTurn?, shaders: [EffectShader] = []
     public var parameters: Self { self }
 }
 public struct EmptyVisualEffect: VisualEffect {
@@ -555,7 +556,7 @@ extension VisualEffect {
     }
 }
 
-private struct EffectColors: ViewModifier {
+struct EffectColors: ViewModifier {
     let p: EffectParameters
     func body(content: Content) -> some View {
         content.brightness(p.brightness).contrast(p.contrast).grayscale(p.grayscale).saturation(p.saturation).hueRotation(p.hue).blendMode(p.blend)
@@ -565,11 +566,7 @@ private struct GeometryEffectReader<Effect: VisualEffect>: ViewModifier {
     let effect: @Sendable (EmptyVisualEffect, GeometryProxy) -> Effect
     var current = SwiftUI.State(initialValue: EffectParameters())
     func body(content: Content) -> some View {
-        let p = current.wrappedValue
-        content.blur(radius: p.blur).opacity(p.opacity).scaleEffect(x: p.sx, y: p.sy, anchor: p.anchor)
-            .rotationEffect(p.angle, anchor: p.anchor).transformEffect(p.transform)
-            .modifier(EffectColors(p: p))
-            .offset(x: p.x, y: p.y)
+        content.modifier(EffectOutput(p: current.wrappedValue))
             .onGeometryChange(for: EffectParameters.self) { [effect] proxy in
                 effect(EmptyVisualEffect(), proxy).parameters
             } action: { current.wrappedValue = $0 }

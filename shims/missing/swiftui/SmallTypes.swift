@@ -281,10 +281,10 @@ extension SwiftUI.Section {
 
 // MARK: The outline of a button's border, as a shape
 
+// That it is one is said in borrowed/Borrowed.swift.
 @available(iOS 17.0, *)
-extension ButtonBorderShape: Shape {
+extension ButtonBorderShape {
     nonisolated public func path(in rect: CGRect) -> Path {
-        // Which one it is shows in its description only; anything else is drawn as buttons are by default.
         let kind = String(describing: self)
         if kind.contains("capsule") || kind.contains("circle") { return Capsule().path(in: rect) }
         return RoundedRectangle(cornerRadius: min(8, rect.height / 2), style: .continuous).path(in: rect)

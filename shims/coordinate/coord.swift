@@ -46,13 +46,33 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
   }
 }
 
+@_silgen_name("encore_scroll_container")
+private func scrollContainer(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ axis: Int32, _ result: UnsafeMutablePointer<CGRect>) -> Bool
+
 extension GeometryProxy {
+  /// Where the scroll view's own space is on the screen, if that is the one asked for and there is one (shims/subviews/ScrollSpace.swift).
+  private func scrollSpace(_ space: CoordinateSpace) -> CGRect?? {
+    guard case .named(let name) = space, let text = name as? String, text.hasPrefix("SwiftUI.ScrollView") else { return nil }
+    let axis: Int32 = text.hasSuffix(".horizontal") ? 1 : text.hasSuffix(".vertical") ? 2 : 0
+    let place = frame(in: CoordinateSpace.global)
+    var found = CGRect.zero
+    return .some(scrollContainer(place.minX, place.minY, place.width, place.height, axis, &found) ? found : nil)
+  }
   @_silgen_name("$s7SwiftUI13GeometryProxyV6bounds2ofSo6CGRectVSgAA20NamedCoordinateSpaceV_tF")
   public func _enc_bounds(of coordinateSpace: NamedCoordinateSpace) -> CGRect? {
-    return self.frame(in: coordinateSpace.coordinateSpace)
+    if let scroll = scrollSpace(coordinateSpace.coordinateSpace) {
+      let place = frame(in: CoordinateSpace.global)
+      return scroll.map { $0.offsetBy(dx: -place.minX, dy: -place.minY) }
+    }
+    // A name nobody has given to a view means the whole screen; there is no view then to have bounds.
+    let named = frame(in: coordinateSpace.coordinateSpace), here = frame(in: CoordinateSpace.local)
+    return named == frame(in: CoordinateSpace.global) && named != here ? nil : named
   }
   @_silgen_name("$s7SwiftUI13GeometryProxyV5frame2inSo6CGRectVx_tAA23CoordinateSpaceProtocolRzlF")
   public func _enc_frame<C: CoordinateSpaceProtocol>(in coordinateSpace: C) -> CGRect {
+    if case .some(.some(let scroll)) = scrollSpace(coordinateSpace.coordinateSpace) {
+      return frame(in: CoordinateSpace.global).offsetBy(dx: -scroll.minX, dy: -scroll.minY)
+    }
     return self.frame(in: coordinateSpace.coordinateSpace)
   }
 }
