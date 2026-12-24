@@ -74,6 +74,13 @@ func encoreColor(of style: Any, depth: Int = 0) -> Color? {
     if let known = named[name] { return Color(uiColor: known) }
     // The rest are wrappers and gradients with private parts: AnyShapeStyle, opacity(_:), Color.blue.secondary, LinearGradient…
     guard depth < 6 else { return nil }
+    #if ENCORE_MOBILE
+    if let custom = style as? any ShapeStyle, let color = encoreCustomColor(custom) { return color }
+    #endif
+    if name == "Resolved" {         // Color.Resolved, of ../missing/swiftui/Styles.swift
+        let parts = Mirror(reflecting: style).children.compactMap { ($0.value as? Float).map(Double.init) }
+        if parts.count == 4 { return Color(.sRGBLinear, red: parts[0], green: parts[1], blue: parts[2], opacity: parts[3]) }
+    }
     var found: Color?, opacity: CGFloat = 1
     for child in Mirror(reflecting: style).children {
         switch child.label {

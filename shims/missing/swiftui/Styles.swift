@@ -59,13 +59,18 @@ extension Color {
     }
 }
 
+@_silgen_name("encoreResolveCustomStyle")
+private func resolveCustomStyle(_ result: UnsafeMutableRawPointer, _ environment: UnsafeRawPointer, _ style: UnsafeRawPointer, _ type: UnsafeRawPointer) -> Bool
+
 // The body of `dispatch thunk of ShapeStyle.resolve(in:)` (Styles.s passes the indirect result register).
-// iOS 16's ShapeStyle has no such requirement, so there is no witness to call. A generic caller can only
-// allocate the result when it knows Resolved is Color.Resolved, so that is what gets written.
+// iOS 16's ShapeStyle has no such requirement, so there is no witness to call. An app's own style is found in its conformance
+// (shims/mobile/CustomStyle.c); for the system's, a generic caller can only allocate the result when it knows Resolved is
+// Color.Resolved, so that is what gets written.
 @available(iOS 17.0, *)
 @_cdecl("encore_shape_style_resolve")
 public func encoreShapeStyleResolve(_ result: UnsafeMutableRawPointer, _ environment: UnsafeRawPointer,
                              _ style: UnsafeRawPointer, _ type: UnsafeRawPointer) {
+    if resolveCustomStyle(result, environment, style, type) { return }
     let metadata = unsafeBitCast(type, to: Any.Type.self)
     let values = environment.assumingMemoryBound(to: EnvironmentValues.self).pointee
     let color = metadata == Color.self ? style.load(as: Color.self) : Color.primary
