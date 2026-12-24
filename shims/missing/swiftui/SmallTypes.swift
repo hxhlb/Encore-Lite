@@ -223,10 +223,6 @@ extension View {
     public func typesettingLanguage(_ language: EncoreSwiftUIMissing::TypesettingLanguage, isEnabled: Bool = true) -> some View { self }
     public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View { self }
     public func focusable(_ isFocusable: Bool = true, interactions: EncoreSwiftUIMissing::FocusInteractions) -> some View { self }
-    // The search field's own focus cannot be read or set on iOS 16.
-    public func searchFocused(_ binding: FocusState<Bool>.Binding) -> some View { self }
-    public func searchFocused<V: Hashable>(_ binding: FocusState<V>.Binding, equals value: V) -> some View { self }
-
     public func onContinuousHover(coordinateSpace: some CoordinateSpaceProtocol = .local,
                                   perform action: @escaping (HoverPhase) -> Void) -> some View {
         onContinuousHover(coordinateSpace: coordinateSpace.coordinateSpace as CoordinateSpace, perform: action)

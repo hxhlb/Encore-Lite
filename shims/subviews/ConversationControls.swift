@@ -1,31 +1,6 @@
 import SwiftUI
 import UIKit
 
-// Observe the search environment inside the native iOS 16 search hierarchy.
-// The system still owns the text field, keyboard and cancel button.
-private struct SearchActivity: View {
-    @Binding var presented: Bool
-    @Environment(\.isSearching) private var active
-    @Environment(\.dismissSearch) private var dismissSearch
-
-    var body: some View {
-        Color.clear.onChange(of: active) { value in
-            if presented != value { presented = value }
-        }.onChange(of: presented) { value in
-            if !value && active { dismissSearch() }
-        }
-    }
-}
-
-extension View {
-    @_silgen_name("$s7SwiftUI4ViewPAAE10searchable4text11isPresented9placement6promptQrAA7BindingVySSG_AJySbGAA20SearchFieldPlacementVAA4TextVSgtF")
-    public func encoreSearch(text: Binding<String>, isPresented: Binding<Bool>,
-                             placement: SearchFieldPlacement, prompt: Text?) -> some View {
-        background(SearchActivity(presented: isPresented).allowsHitTesting(false))
-            .searchable(text: text, placement: placement, prompt: prompt)
-    }
-}
-
 public struct IsSelectionEnabledTraitKey: _ViewTraitKey {
     public static var defaultValue: Bool { true }
 }

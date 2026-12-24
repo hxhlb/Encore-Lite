@@ -23,13 +23,6 @@ extension View {
         sheet(item: item, content: content)
     }
 
-    // The Text? form of this modifier is already in the compatibility library; this is the string overload.
-    @available(iOS 17.0, *)
-    public func searchable<S: StringProtocol>(text: Binding<String>, isPresented: Binding<Bool>,
-                                              placement: SearchFieldPlacement = .automatic, prompt: S) -> some View {
-        searchable(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt) as Text?)
-    }
-
     @available(iOS 17.0, *)
     public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { self }
 }
