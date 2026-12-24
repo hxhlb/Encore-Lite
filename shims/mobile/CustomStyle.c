@@ -1,13 +1,14 @@
 // An app's own ShapeStyle with iOS 17's resolve(in:), for shims/subviews/CustomStyle.swift.
 //
-// iOS 16's protocol does not have that requirement, so the runtime leaves the app's function out of the witness table. It is
-// still in the conformance the table was made from: among the witnesses whose requirement iOS 16 lacks (NULL here), a name of
-// a type is Resolved and a function is resolve(in:).
+// iOS 16's protocol does not have that requirement. Among the witnesses it skips, a name of a type is Resolved and a function is
+// resolve(in:).
 #include <dlfcn.h>
 #include <os/lock.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "SkippedWitnesses.h"
 
 typedef struct { const void *resolve, *resolved, *table; } custom_style;
 
@@ -25,20 +26,11 @@ static size_t length_of(const char *name) {
 
 static custom_style find(const uintptr_t *type, const void *const *table) {
     custom_style out = {0};
-    const int32_t *conformance = table[0];
-    if (!conformance) return out;
-    const uint32_t flags = (uint32_t)conformance[3];
-    if (!(flags & 1u << 16)) return out;                               // has witnesses to look for
-    const int32_t *at = conformance + 4;
-    if (flags & 1u << 6) at += 1;                                       // the module that declares it
-    at += (flags >> 8 & 0xff) * 3 + (flags >> 24) * 2;                  // conditions
-    const uint32_t count = (uint32_t)*at++;
-    const char *name = NULL;
-    for (uint32_t i = 0; i < count && i < 64; i++, at += 2) {
-        if (!(at[0] & 1) || *(const void *const *)((const char *)at + (at[0] & ~1))) continue;
-        const uintptr_t witness = (uintptr_t)(at + 1) + (uintptr_t)(intptr_t)at[1];
-        if (!(witness & 1)) out.resolve = (const void *)witness;
-        else if (*(const uint8_t *)(witness & ~(uintptr_t)1) != 0xff) name = (const char *)(witness & ~(uintptr_t)1);
+    uintptr_t witnesses[8]; const char *name = NULL;
+    const unsigned count = encoreSkippedWitnesses(table, witnesses, 8);
+    for (unsigned i = 0; i < count; i++) {
+        if (!(witnesses[i] & 1)) out.resolve = (const void *)witnesses[i];
+        else if (*(const uint8_t *)(witnesses[i] - 1) != 0xff) name = (const char *)(witnesses[i] - 1);     // 0xff: a conformance
     }
     if (!out.resolve || !name) return (custom_style){0};
     const bool value = type[0] == 0x200 || type[0] == 0x201;            // a struct or an enum: its description and then its arguments
