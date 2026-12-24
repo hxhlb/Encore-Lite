@@ -46,8 +46,8 @@ code{font-size:15px}li{margin:6px 0}</style>
 <p>Or add <code>%s</code> as a source by hand.</p>
 <h2>Encore Lite %s</h2>
 <p>Runs App Store apps that need iOS 17 or 18 on iOS 16.</p>
-<ul><li>For iOS 16 on an A11 or older, on a rootful or rootless jailbreak. Rootless support is new and has been tested
-on one phone.</li>
+<ul><li>For iOS 16 on any device, on a rootful, rootless or RootHide jailbreak. It is made on an iPhone X with iOS 16.7. Other
+devices, other versions of iOS 16 and RootHide are new and have not been tried yet.</li>
 <li>It needs <a href="%s">AppSync Unified</a>, from any repository. If Sileo says that it is missing, install that first.</li>
 <li>Sileo also installs ElleKit, which it needs.</li>
 <li>After installing it, get apps from the App Store as usual. Each one is adapted on the phone, which takes about a minute.</li>

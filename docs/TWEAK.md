@@ -4,7 +4,9 @@
 It is published at <https://repo.px86.dev>. The iOS 27 SwiftUI family is Apple's code, so it is not part of the package: apps
 that need it are adapted for iOS 16's SwiftUI, and may not work.
 
-It needs iOS 16 on an A11 or older, a rootful (`iphoneos-arm`) or rootless (`iphoneos-arm64`) jailbreak, ElleKit, and AppSync Unified.
+It needs iOS 16.0 to 16.7 on any chip, a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
+ElleKit, and AppSync Unified. The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
+has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.1).
 The repository also carries ElleKit, so that Sileo can install it as a dependency: the author's official release, unmodified,
 with its license. It carried AppSync Unified too until 0.2.0. Other repositories have the same files under another package name
 (CyPwn's is `xyz.cypwn.appsyncunified`), and dpkg refuses to install ours over them. The package accepts any of those names.
@@ -29,7 +31,11 @@ encore-patch restore <bundle id>   put the App Store files back and leave the ap
 
 The log is `/var/log/encore-patch.log`; originals are in `/var/lib/encore-lite` (rootless: `/var/jb/var/log/encore-patch.log` and
 `/var/root/Library/encore-lite`). Removing the package restores every app it
-adapted. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
+adapted.
+
+When the package is updated, `encore-patch auto` also brings the apps up to date that an older version adapted. A name the older library
+lacked was bound to nothing in them, so they would never see what the new one adds. They are rewritten from the files on the phone,
+without decrypting them again, in a few seconds each, and stay as they were if anything fails. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
 
 ## Rootless
 
@@ -39,6 +45,9 @@ always allows loading them, before any part of the jailbreak runs in the process
 afterwards the load commands of these libraries are changed to `@loader_path/...`. This costs about 4 MB for each app.
 
 When the package is updated, the next `encore-patch auto` copies the new libraries into the apps. Restoring an app removes them.
+
+RootHide is the same with the package's files in a folder whose name changes with each jailbreak. The apps note that name beside the
+libraries, and it is written again when it has changed.
 
 Tested on one phone (iPhone X, iOS 16.7, palera1n rootless) with one app of 416 binaries: the download from the App Store, adapting it,
 running it and its Live Activity extension, updating the package, and restoring. Not tested: installing through Sileo, removing the
@@ -51,7 +60,7 @@ package, and other rootless jailbreaks.
 ## Building it
 
 ```
-python3 tweak/build.py             build/tweak/dev.px86.encore-lite_<version>_iphoneos-arm.deb and ..._iphoneos-arm64.deb
+python3 tweak/build.py             build/tweak/dev.px86.encore-lite_<version>_{iphoneos-arm,iphoneos-arm64,iphoneos-arm64e}.deb
 python3 tweak/repo.py              build/tweak/repo, to copy to the web server
 ```
 
@@ -68,5 +77,10 @@ the other, and these have to pass:
   differently there, because the Mac's symbol stubs are incomplete; the test checks that each resolves to the same thing.
 - `tweak/tests/embed_macho.py`: the rootless form of the same apps differs from the rootful one only in the libraries' paths, and
   every library is where the binaries look for it.
+
+- `tweak/tests/update.py --old PACKAGE.deb`: adapting an app with an older package and updating it gives every import the same source
+  as adapting it fresh. Also with `--embed`, the rootless way.
+- `tweak/tests/instructions.py`: the programs for iOS's own processes use no instruction the oldest chip lacks.
+- `scripts/compat_check.py lost OLD.dylib`: no name an earlier release gave apps is gone.
 
 An Apple Watch app inside an app is left alone by both.

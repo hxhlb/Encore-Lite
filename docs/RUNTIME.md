@@ -218,8 +218,8 @@ These supersede the SwiftData statements above.
   `+[RBDevice isSupported]`, supplies the default device, links stand-ins for
   the optional `custom_fn`/`custom_blend` functions iOS 16's compiler wants
   resolved, and sets `RB_USE_BINARY_ARCHIVE=0` (the archive's file lock got
-  suspended apps killed, `0xdead10cc`). Apps on iOS 16's SwiftUI have no shader
-  modifiers at all.
+  suspended apps killed, `0xdead10cc`). Apps on iOS 16's SwiftUI
+  get the modifiers from `shims/missing/swiftui/ShaderEffects.swift`.
 - In a `TextRenderer` layout iOS 16 can report a line ending in a newline 15 pt
   wider than its glyphs and centre it by that width; `TextFragments.m` measures
   it with Core Text instead.
@@ -282,7 +282,7 @@ EncoreApps16.
 - Renamed symbols (`microphone`, `document`, `arrow.trianglehead.*`) resolve to
   iOS 16's names: at `Image(systemName:)` (`SymbolImages.swift`) and in the
   catalog lookup (`SymbolNames.m`). Symbols new in iOS 17+ with no older name
-  stay blank; iOS 16 cannot decode iOS 27's symbol catalog. Lumo's "Spot
+  are drawn as the nearest older one (`scripts/build_symbol_fallbacks.py`); iOS 16 cannot decode iOS 27's symbol catalog. Lumo's "Spot
   scams" button (`shield.checkered`) stays blank all the same, cause unknown.
 - Custom symbols from newer asset tools drew blank or as a clipped corner
   (ChatGPT's menu, settings and widget icons): see "Custom symbols" above.
@@ -440,3 +440,44 @@ should see the phone as it is. **Wise** then stops at launch inside `PureLiveSDK
 
 `PerplexityWidgetExtension` aborts at launch: one of the app's shared frameworks brings the ported SwiftUI into a process that
 uses iOS 16's.
+
+## What 0.3.0 does for apps on iOS 16's SwiftUI
+
+How names get to apps:
+
+- `build_missing.py` exports a definition of ours under Apple's name when both demangle to the same thing. The names come from
+  `shims/missing/wanted.txt`. The SDK's stub files leave out many static members and some functions, so the list also has names from
+  the compiler's symbol graphs and from compiling clients.
+- A function that returns `some View` also needs the descriptor of its result type exported (`...QOMQ`), or apps get NULL for the type.
+  `build_mobile.py` stops when one is missing.
+- `shims/mobile/forced.txt` lists names iOS 16 has as well, but where apps have to get ours: `Binding`'s dynamic member (paths in an
+  Observable object held by `@State`), `Tab` (iOS 16.7 has a private one with another meaning), `Label(_:systemImage:)`, and
+  `ShapeStyle._apply(to:)`. Inside the library, jumps in `shims/mobile/*.c` lead to Apple's.
+- The compiler drops a conformance that the SDK already declares for Apple's type. `shims/missing/borrowed` declares it for a type of
+  our own with the same layout, and the build writes Apple's type into the record.
+- `#available(iOS 17, *)` is false inside the library. Never use it there.
+
+What iOS 16 leaves out silently: a requirement it does not know, in a protocol it does (`scripts/compat_check.py skipped`). The witness
+is still in the app's conformance record (`shims/mobile/SkippedWitnesses.h`). Used for `ShapeStyle.resolve(in:)`, without which an app's
+own styles drew black or nothing (nine of 30 apps define some), and for `SerialExecutor.checkIsolated()`. A plain `Text` can only follow
+light and dark in such a style, because it is made before its environment is known. Not covered: an `AsyncIteratorProtocol` type that has
+only `next(isolation:)`, when it is passed to another sequence's operators.
+
+swift-perception inside a program: the check for iOS 17 is shared with everything else there, so only swift-perception's own functions are
+told yes. They are the ones that point at `_PerceptionRegistrar` or call `withObservationTracking`
+(`encore_perception_check` in `shims/modern/runtime/Availability.c`). DeepL, Proton VPN, Todoist, Wise and Claude have it.
+
+Launch time: iOS 16 answers "does this type conform?" by walking every record of every image. `swiftrt/proto/conformances.cpp` hashes them
+once. It has to know every record: Claude hands the runtime most of its own through `swift_registerProtocolConformances`, and stopped at
+launch until the index followed that call. `ENCORE_CHECK_CONFORMANCES=1` builds a library that compares each answer with the runtime's.
+
+Other causes found with real apps:
+
+- An imported C type that iOS 16 lacks sent our resolver and the system's to each other forever (Airbnb).
+- The import table can lie in two regions of memory; the `Section` swap gave up there (Lumo).
+- Intune's hooks need the block-based accessibility properties of iOS 17 on `NSObject` (Microsoft Authenticator).
+- Wise stops itself in its obfuscated security component. It is left alone.
+
+What is missing or different: `Section(isExpanded:)` is always open, SwiftData has no iCloud sync or history,
+`SubscriptionStoreView(groupID:)` shows no plans, zoom transitions and the glass of iOS 26 do nothing, text renderers draw plain text, the
+photo picker is always a sheet, map features cannot be selected, and there are no function plots.

@@ -1,16 +1,16 @@
 # Encore-Lite
 
-Run App Store apps that require iOS 17 or 18 on a jailbroken iPhone X (A11) with iOS 16.
+Run App Store apps that require iOS 17 or 18 on a jailbroken iPhone or iPad with iOS 16.
 
 An app's binaries are rewritten so that the APIs iOS 16 lacks come from shared compatibility libraries. Drivers, the
 keybag, media and network services stay iOS 16's own. Newer SwiftUI apps can use iOS 27's SwiftUI, relinked from the shared
 cache as ordinary libraries.
 
 There is a package for Sileo at <https://repo.px86.dev>. It adapts apps on the phone, right after the App Store installs them, and
-covers apps that work with iOS 16's own SwiftUI. It comes for rootful and rootless jailbreaks.
+covers apps that work with iOS 16's own SwiftUI. It comes for rootful, rootless and RootHide jailbreaks, for any chip.
 See [docs/TWEAK.md](docs/TWEAK.md).
 
-This is a research project tested on one device, and **a fresh clone does not build**: it needs inputs that cannot be
+This is a research project tested on one device (iPhone X, iOS 16.7), and **a fresh clone does not build**: it needs inputs that cannot be
 distributed (below).
 
 ## Limits
