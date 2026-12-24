@@ -5,7 +5,14 @@ import SwiftUI
 @dynamicMemberLookup
 public struct ShaderLibrary: Equatable, @unchecked Sendable {
     let bundle: Bundle?
+    var url: URL?
     public static func bundle(_ bundle: Bundle) -> ShaderLibrary { ShaderLibrary(bundle: bundle) }
+    public static var `default`: ShaderLibrary { ShaderLibrary(bundle: .main) }
+    public init(url: URL) { self.init(bundle: nil, url: url) }
+    init(bundle: Bundle?, url: URL? = nil) {
+        self.bundle = bundle
+        self.url = url
+    }
     public subscript(dynamicMember name: String) -> ShaderFunction { ShaderFunction(library: self, name: name) }
 }
 
@@ -34,6 +41,9 @@ public struct Shader: Equatable, @unchecked Sendable {
         let storage: Storage
         public static func _float(_ x: Float) -> Argument { Argument(storage: .floats([x])) }
         public static func _float2(_ x: Float, _ y: Float) -> Argument { Argument(storage: .floats([x, y])) }
+        public static func _float3(_ x: Float, _ y: Float, _ z: Float) -> Argument { Argument(storage: .floats([x, y, z])) }
+        public static func _float4(_ x: Float, _ y: Float, _ z: Float, _ w: Float) -> Argument { Argument(storage: .floats([x, y, z, w])) }
+        public static func data(_ data: Data) -> Argument { Argument(storage: .floats([])) }
         public static var boundingRect: Argument { Argument(storage: .boundingRect) }
         public static func color(_ color: Color) -> Argument { Argument(storage: .color(color)) }
     }
@@ -48,6 +58,9 @@ public struct Shader: Equatable, @unchecked Sendable {
 extension View {
     @available(iOS 17.0, *)
     public func colorEffect(_ shader: Shader, isEnabled: Bool = true) -> some View { self }
+
+    @available(iOS 17.0, *)
+    public func distortionEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View { self }
 
     @available(iOS 17.0, *)
     public func layerEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View { self }

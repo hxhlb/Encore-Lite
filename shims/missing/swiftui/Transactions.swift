@@ -49,6 +49,12 @@ public struct PagePresentationSizing: PresentationSizing, Sendable {
     public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified }
 }
 @available(iOS 17.0, *)
+public struct FittedPresentationSizing: PresentationSizing, Sendable {
+    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified }
+}
+@available(iOS 17.0, *)
+extension PresentationSizing where Self == FittedPresentationSizing { public static var fitted: Self { Self() } }
+@available(iOS 17.0, *)
 extension PresentationSizing where Self == AutomaticPresentationSizing { public static var automatic: Self { Self() } }
 @available(iOS 17.0, *)
 extension PresentationSizing where Self == FormPresentationSizing { public static var form: Self { Self() } }

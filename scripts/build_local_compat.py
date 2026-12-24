@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build the local, non-tracing iOS 16 UI compatibility library on macOS."""
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 import os
@@ -40,6 +41,37 @@ base/transitions/tr.o base/transitions/alias.o base/placeholder/ph.o base/placeh
 """.split()
 
 
+def compile_foundation(work, sdk, flags, desktop, run):
+    # Foundation's Swift API newer than iOS 16 (Predicate and #Predicate, attributed and discrete format styles, sort
+    # descriptors over key paths): the port EncoreModern16 uses, under Apple's mangled names (mobile/foundation.txt).
+    sys.path.insert(0, str(ROOT / 'scripts/modern/foundation'))
+    import build_foundation_seam as seam
+    port = work / 'foundation.o'
+    upstream = sorted(seam.generate_upstream().glob('*.swift'))
+    run(seam.swift_flags(Path(sdk)) + ['-emit-object', *sorted(seam.SEAM_SOURCES.glob('*.swift')), *upstream, '-o', port])
+    target_platform(port)
+    wanted = (SHIMS / 'mobile/foundation.txt').read_text().split()
+    text, aliased, _ = seam.make_aliases(port, wanted)
+    (work / 'foundation-names.s').write_text(text)
+    run(['clang', *desktop, '-c', 'foundation-names.s', '-o', 'foundation-names.o'])
+    (work / 'foundation.unexport').write_text(
+        '\n'.join(sorted(set(seam.nm_defined(port)) - set(wanted))) + '\n')
+    # TipKit, which iOS 16 lacks altogether: the backport of scripts/build_tipkit.py against that same Predicate.
+    run(seam.swift_flags(Path(sdk)) + ['-emit-module', '-emit-module-path', seam.MODULE + '.swiftmodule', *upstream,
+                                       *[seam.SEAM_SOURCES / name for name in ('PredicateSupport.swift', 'PredicateCodableConfiguration.swift')]])
+    tips = work / 'tips'
+    tips.mkdir()
+    for source in (SHIMS / 'tipkit').glob('*.swift'):
+        (tips / source.name).write_text(source.read_text().replace('TipPredicates', seam.MODULE))
+    run(flags + ['-I', work, '-suppress-warnings', '-Xfrontend', '-disable-availability-checking',
+                             '-module-name', 'TipKit', '-emit-object', *sorted(tips.glob('*.swift')), '-o', 'tipkit.o'])
+    target_platform(work / 'tipkit.o')
+    # shims/subviews/Text.swift has its own String(_characters:).
+    run(['ld', '-r', '-arch', 'arm64', '-unexported_symbol', '_$sSS10FoundationE11_charactersSSAA16AttributedStringV13CharacterViewV_tcfC',
+         port, '-o', 'foundation-unique.o'])
+    return [work / 'foundation-unique.o', work / 'foundation-names.o', work / 'tipkit.o']
+
+
 def compile_all(work, *, mobile=False, diagnostics=()):
     sdk = Path(subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip())
     ios = sdk / 'System/iOSSupport'
@@ -52,6 +84,12 @@ def compile_all(work, *, mobile=False, diagnostics=()):
 
     def run(args):
         subprocess.run(args, cwd=work, check=True)
+
+    if mobile:      # independent of the rest: compiled alongside it
+        import build_missing
+        pool = ThreadPoolExecutor(2)
+        newer_foundation = pool.submit(compile_foundation, work, sdk, common + catalyst, desktop, run)
+        missing_api = pool.submit(build_missing.compile_objects, work)
 
     resources = SHIMS / 'resources'
     run(common + catalyst + ['-module-name', 'DeveloperToolsSupport', '-emit-module',
@@ -141,21 +179,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
         run(common + desktop + ['-module-name', 'MarketplaceKit', '-emit-object',
                                 SHIMS / 'marketplace/AppDistributor.swift', '-o', 'marketplace.o'])
         objects.append(work / 'marketplace.o')
-        # Date and Duration format styles added after iOS 16 (AnchoredRelativeFormatStyle, DiscreteFormatStyle),
-        # from the Foundation port EncoreModern16 uses, under Apple's mangled names (mobile/foundation-dates.txt).
-        sys.path.insert(0, str(Path(__file__).resolve().parent / 'modern/foundation'))
-        import build_foundation_seam as seam
-        dates = work / 'foundation-dates.o'
-        run(seam.swift_flags(Path(sdk)) + ['-emit-object', *[seam.SEAM_SOURCES / (name + '.swift') for name in
-            ('DiscreteFormatStyle', 'DateStyles', 'DateRelativeStyles', 'DurationStyles')], '-o', dates])
-        target_platform(dates)
-        wanted = (SHIMS / 'mobile/foundation-dates.txt').read_text().split()
-        text, aliased, _ = seam.make_aliases(dates, wanted)
-        (work / 'foundation-dates.s').write_text(text)
-        run(['clang', *desktop, '-c', 'foundation-dates.s', '-o', 'foundation-dates-aliases.o'])
-        objects.extend([dates, work / 'foundation-dates-aliases.o'])
-        (work / 'foundation-dates.unexport').write_text(
-            '\n'.join(sorted(set(seam.nm_defined(dates)) - set(wanted))) + '\n')
+        objects.extend(newer_foundation.result())
         objects.extend(sorted((SHIMS / 'mobile').glob('*.c')))
         objects.append(SHIMS / 'modern/runtime/Availability.c')   # `#available` for widget extensions (rewrite_app.py)
         for source in sorted((SHIMS / 'mobile').glob('*.m')):
@@ -170,15 +194,15 @@ def compile_all(work, *, mobile=False, diagnostics=()):
             objects.append(obj)
         objects.extend(diagnostics)
         if mobile:
-            import build_missing
-            missing = build_missing.compile_objects(work)
+            missing = missing_api.result()
             # The local baseline has empty stand-ins for part of the keyframe and phase animators and of UIKit gestures. Mixed
             # with the real ones from shims/missing they do not conform to each other's protocols, and the first use ends the app.
             real = {n for o in missing if o.suffix == '.o' for n in build_missing.defined(o)
-                    if re.search('[kK]eyframe|[pP]haseAnimator|22PlaceholderContentView|GestureRecognizerRepresentable|23UIGestureRecognizerType', n)}
+                    if re.search('[kK]eyframe|[pP]haseAnimator|22PlaceholderContentView|GestureRecognizerRepresentable|23UIGestureRecognizerType|^_[$]s7Symbols', n)}
             objects = build_missing.hide(objects, real, work)
             taken = set().union(*(build_missing.defined(o) for o in objects if str(o).endswith('.o')))
             objects.extend(build_missing.without_duplicates(missing, taken, work))
+            objects.extend(build_missing.name_the_rest(objects, work))
         (work / 'stubs.s').write_text('.text\n')
         install_name = '/usr/lib/EncoreApps16.dylib'
         # The host SDK cannot resolve the device-only framework symbols in
@@ -207,7 +231,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
     run(['clang', '-target', 'arm64-apple-macosx14.0', '-isysroot', sdk, '-F', frameworks,
          '-dynamiclib', '-install_name', install_name,
          '-Wl,-undefined,dynamic_lookup', '-Wl,-not_for_dyld_shared_cache', *reexports,
-         *(['-Wl,-unexported_symbols_list,foundation-dates.unexport'] if mobile else []),
+         *(['-Wl,-unexported_symbols_list,foundation.unexport'] if mobile else []),
          '-o', 'compat.dylib', SHIMS / 'runtime/compat.c', SHIMS / 'subviews/Traits.c', 'stubs.s',
          *objects, *([*AUDIO_LINK, '-lc++', '-I', work, '-DENCORE_WIDGET_BINDINGS'] if mobile else []), '-L' + str(sdk / 'usr/lib/swift'), '-lswiftCore', '-lswiftDispatch', '-lswift_Concurrency'])
     result = work / 'compat.dylib'

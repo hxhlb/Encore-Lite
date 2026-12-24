@@ -41,6 +41,7 @@ public struct ScrollGeometry: Equatable {
 }
 public struct ScrollPhaseChangeContext {
     public let geometry: ScrollGeometry
+    public var velocity: CGVector? = nil
 }
 
 // A passive background probe observes only scroll geometry. It never replaces

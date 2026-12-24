@@ -30,10 +30,24 @@ def compile_objects(work, modern=False):
              '-Wno-unguarded-availability-new', '-Wno-nullability-completeness']
     ccat = clang + ['-target', 'arm64-apple-ios16.0-macabi', '-iframework', ios + '/System/Library/Frameworks']
     cdesk = clang + ['-target', 'arm64-apple-macosx14.0']
-    objects = []
+    objects, pending = [], []
+    compilers = ThreadPoolExecutor(5)
 
     def run(args):
         subprocess.run([str(a) for a in args], cwd=work, check=True)
+
+    def compiled(args, name, catalyst):
+        """Compile in the background; settle() waits for these objects."""
+        def job():
+            run(args)
+            if catalyst:
+                target_platform(work / name)
+        objects.append(work / name)
+        pending.append(compilers.submit(job))
+
+    def settle():
+        while pending:
+            pending.pop().result()
 
     def done(name, catalyst):
         path = work / name
@@ -44,14 +58,12 @@ def compile_objects(work, modern=False):
     def c(source, flags=ccat, catalyst=True, arc=False, name=None):
         name = name or Path(source).stem + '.o'
         extra = ['-fobjc-arc', '-fblocks'] if arc or str(source).endswith('.m') else []
-        run(flags + extra + ['-c', SRC / source, '-o', name])
-        done(name, catalyst)
+        compiled(flags + extra + ['-c', SRC / source, '-o', name], name, catalyst)
 
     def sw(module, sources, name, abi=None, flags=cat, extra=()):
-        run(swift + flags + list(extra) + ['-I', work, '-module-name', module]
-            + (['-Xfrontend', '-module-abi-name', '-Xfrontend', abi] if abi else [])
-            + ['-emit-object', *[SRC / s for s in sources], '-o', name])
-        done(name, flags is cat)
+        compiled(swift + flags + list(extra) + ['-I', work, '-module-name', module]
+                 + (['-Xfrontend', '-module-abi-name', '-Xfrontend', abi] if abi else [])
+                 + ['-emit-object', *[SRC / s for s in sources], '-o', name], name, flags is cat)
 
     def module(name, source, abi, flags=cat, header=None):
         run(swift + flags + ['-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi]
@@ -75,6 +87,7 @@ def compile_objects(work, modern=False):
              **{ours + '7enqueueyy%sFTq' % job: apple + '7enqueueyy%sFTq' % named for job, named in (
                  ('ScJ', 'ScJ'), ('s3JobVn', 's3JobVn'), ('s0B3JobVn', 's11ExecutorJobVn'))}}
     if not modern:
+        settle()
         listing = ''.join('%s %s\n' % pair for pair in names.items())
         (work / 'task-executor-aliases').write_text(listing)
         run(['ld', '-r', '-arch', 'arm64', '-alias_list', 'task-executor-aliases', 'TaskExecutors.o', '-o', 'TaskExecutorsNamed.o'])
@@ -157,28 +170,17 @@ def compile_objects(work, modern=False):
             sw(mod, ['swiftui/ported/%s.swift' % source], source + '.o', abi)
     else:
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'Styles',
-                                    'TextLayout', 'Modifiers', 'Conformances', 'Paths',
+                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Conformances', 'Paths',
                                     'AccessibilityEnabled', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
-        # A member declared in an extension here has another name than Apple's, declared in the type: match them by meaning.
-        sys.path.insert(0, str(ROOT / 'scripts/modern/foundation'))
-        import build_foundation_seam as seam
-        strip, seam.STRIP_EXT = seam.STRIP_EXT, '(extension in SwiftUI):'
-        text, _, unmatched = seam.make_aliases(work / 'swiftui.o', [
-            n for n in (SRC / 'swiftui/wanted.txt').read_text().split() if n not in defined(work / 'intent-controls.o')])
-        seam.STRIP_EXT = strip
-        if unmatched:
-            print('  not provided:', *unmatched)
-        (work / 'swiftui-wanted.s').write_text(text)
-        run(clang + desk + ['-c', 'swiftui-wanted.s', '-o', 'swiftui-wanted.o'])
-        objects.append(work / 'swiftui-wanted.o')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
         sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI')
         sw('EncoreStoreKitMissing', ['swiftui/StoreKitSubscriptions.swift'], 'storekit.o', '_StoreKit_SwiftUI')
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
         c('swiftui/WitnessTables.c')
+        sw('Symbols', ['frameworks/Symbols.swift'], 'Symbols.o', extra=noauto)
         c('swiftui/UIKitGaps.m')
         (work / 'swiftui-aliases.s').write_text(''.join(
             '.globl %s\n.set %s, %s\n' % (t, t, s) for t, s in
@@ -215,7 +217,54 @@ def compile_objects(work, modern=False):
                        "install-name: '/System/Library/PrivateFrameworks/UIFoundation.framework/UIFoundation'\n"
                        "exports:\n  - targets: [ arm64-macos ]\n    objc-classes: [ UIFont, UIFontDescriptor ]\n...\n")
         objects.append(tbd)
+    settle()
+    compilers.shutdown()
     return objects
+
+
+OWN_MODULES = re.compile(r'\b(EncoreViews|EncoreCoord|EncoreIntents|EncoreTransitions|EncoreUnitCurve)\b')
+
+
+def meaning(text):
+    """A symbol's demangled text without what tells our declaration from Apple's: the extension it is in, or our module."""
+    return OWN_MODULES.sub('SwiftUI', re.sub(r'\(extension in \w+\):', '', text))
+
+
+def name_the_rest(objects, work):
+    """Objects giving Apple's names (missing/wanted.txt) to what the objects define under another spelling: a member declared
+    in an extension here is mangled differently from Apple's, declared in the type. Matched by meaning. Protocol witness tables
+    that apps name directly are resilient on our side, so the compiler emits none: WitnessTables.c fills them in at load."""
+    wanted = set((SRC / 'wanted.txt').read_text().split())
+    have = set().union(*(defined(o) for o in objects if str(o).endswith('.o')))
+    todo = sorted(wanted - have)
+    names = [n for n in have if n.startswith('_$s')]
+    text = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(names + todo) + '\n', capture_output=True, text=True,
+                          check=True).stdout.splitlines()
+    ours = {}
+    for name, demangled in zip(names, text):
+        ours.setdefault(meaning(demangled), []).append(name)
+    lines, tables, left = [], [], []
+    for name, demangled in zip(todo, text[len(names):]):
+        found = [n for n in ours.get(meaning(demangled), []) if not re.search(r'(Tf\d|Tm|TA|WO[a-z])', n)]
+        if len(found) == 1:
+            lines.append('.globl %s\n.set %s, %s\n' % (name, name, found[0]))
+            have.add(name)
+        elif not name.endswith('WP'):
+            left.append(name)
+    for name in todo:
+        if name.endswith('WP') and name[:-2] + 'Mc' in have:
+            tables.append(name)
+        elif name.endswith('WP'):
+            left.append(name)
+    (Path(work) / 'names.s').write_text(''.join(lines))
+    (Path(work) / 'tables.c').write_text(
+        '#define ENCORE_TABLES(X) %s\n#include "%s"\n' % (' '.join('X(t%d, "%s", "%s")' % (i, n, n[:-2] + 'Mc') for i, n in enumerate(tables)),
+                                                         SRC / 'swiftui/WitnessTableList.c'))
+    for source, result in (('names.s', 'names.o'), ('tables.c', 'tables.o')):
+        subprocess.run(['clang', '-target', 'arm64-apple-macosx14.0', '-O2', '-c', source, '-o', result], cwd=work, check=True)
+    (Path(work).parent / 'not-provided.txt').write_text('\n'.join(left) + '\n')
+    print('  %d names and %d witness tables added; %d wanted names not provided' % (len(lines), len(tables), len(left)))
+    return [Path(work) / 'names.o', Path(work) / 'tables.o']
 
 
 def defined(obj):

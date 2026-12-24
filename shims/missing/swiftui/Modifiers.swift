@@ -88,6 +88,9 @@ final class EncoreToolbarItems {
     }
 }
 
+@available(iOS 17.0, *)
+extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}
+
 // MARK: - Magnify gesture
 
 @available(iOS 17.0, *)

@@ -14,6 +14,8 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
         public static var automatic: Self { Self(single: false) }
         public static var always: Self { Self(single: false) }
         public static var alwaysByOne: Self { Self(single: true) }
+        public static var alwaysByFew: Self { Self(single: false) }
+        public static var never: Self { Self(single: false) }
     }
     let limit: LimitBehavior
     public init(limitBehavior: LimitBehavior) { limit = limitBehavior }

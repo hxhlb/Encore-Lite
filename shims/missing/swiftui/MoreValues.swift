@@ -21,7 +21,8 @@ extension EnvironmentValues {
 @available(iOS 17.0, *)
 extension Text {
     public struct LayoutKey: PreferenceKey {
-        public struct AnchoredLayout {
+        public struct AnchoredLayout: Equatable {
+            public static func == (lhs: AnchoredLayout, rhs: AnchoredLayout) -> Bool { lhs.origin == rhs.origin }
             public var origin: Anchor<CGPoint>
             public var layout: Text.EncoreSwiftUIMissing::Layout
         }
@@ -35,7 +36,7 @@ extension Text.EncoreSwiftUIMissing::Layout {
 }
 @available(iOS 17.0, *)
 extension Text.EncoreSwiftUIMissing::Layout.Line {
-    public var origin: CGPoint { .zero }
+    public var origin: CGPoint { get { .zero } set {} }
     public var typographicBounds: Text.EncoreSwiftUIMissing::Layout.TypographicBounds { .init() }
 }
 @available(iOS 17.0, *)

@@ -7,8 +7,10 @@ import UIKit
 public struct ScrollPosition: Equatable, @unchecked Sendable {
     var edgeValue: Edge?
     var pointValue: CGPoint?
+    var xValue: CGFloat?
     var yValue: CGFloat?
-    var identifier: (any Hashable & Sendable)?      // recorded, not scrolled to: UIKit does not know the views' identities
+    var identifier: (any Hashable & Sendable)?      // reached through a ScrollViewReader
+    var idAnchor: UnitPoint?
     var request: UInt
 
     public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self, edge: Edge) {
@@ -24,7 +26,22 @@ public struct ScrollPosition: Equatable, @unchecked Sendable {
     public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) {
         self = Self(request: request &+ 1)
         identifier = id
+        idAnchor = anchor
     }
+    public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self, x: CGFloat, y: CGFloat) { request = 0; pointValue = CGPoint(x: x, y: y) }
+    public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self, point: CGPoint) { request = 0; pointValue = point }
+    public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self, x: CGFloat) { request = 0; xValue = x }
+    public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self, y: CGFloat) { request = 0; yValue = y }
+    public init<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { request = 0; identifier = id; idAnchor = anchor }
+    public mutating func scrollTo(x: CGFloat, y: CGFloat) { scrollTo(point: CGPoint(x: x, y: y)) }
+    public mutating func scrollTo(x: CGFloat) {
+        self = Self(request: request &+ 1)
+        xValue = x
+    }
+    public var x: CGFloat? { xValue ?? pointValue?.x }
+    public var y: CGFloat? { yValue ?? pointValue?.y }
+    // The app's position is never written to here, so it is always the last one the app asked for.
+    public var isPositionedByUser: Bool { false }
     public mutating func scrollTo(point: CGPoint) {
         self = Self(request: request &+ 1)
         pointValue = point
@@ -55,7 +72,9 @@ public struct ScrollTarget {
 }
 
 @available(iOS 17.0, *)
+@dynamicMemberLookup
 public struct ScrollTargetBehaviorContext {
+    public subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T { EnvironmentValues()[keyPath: keyPath] }
     public var originalTarget: ScrollTarget
     public var velocity: CGVector
     public var contentSize: CGSize
@@ -130,8 +149,12 @@ private final class EncorePositionView: UIView {
         let rtl = scroll.effectiveUserInterfaceLayoutDirection == .rightToLeft
         if let point = position.pointValue {
             offset = CGPoint(x: min(max(point.x, low.x), high.x), y: min(max(point.y, low.y), high.y))
+        } else if position.identifier != nil {
+            return
         } else if let y = position.yValue {
             offset.y = min(max(y, low.y), high.y)
+        } else if let x = position.xValue {
+            offset.x = min(max(x, low.x), high.x)
         } else if let edge = position.edgeValue {
             switch edge {
             case .top: offset.y = low.y
@@ -157,10 +180,55 @@ private struct EncorePositionProbe: UIViewRepresentable {
     }
 }
 
+@available(iOS 17.0, *)
+private struct EncorePositionModifier: ViewModifier {
+    let position: ScrollPosition
+    let anchor: UnitPoint?
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.background(EncorePositionProbe(position: position))
+                .onAppear { go(proxy) }
+                .onChange(of: position) { _ in go(proxy) }
+        }
+    }
+    private func go(_ proxy: ScrollViewProxy) {
+        guard let id = position.identifier else { return }
+        func open<ID: Hashable>(_ id: ID) { proxy.scrollTo(id, anchor: position.idAnchor ?? anchor) }
+        open(id)
+    }
+}
+
 extension View {
+    // Which targets are on screen is not known on iOS 16.
+    @available(iOS 18.0, *)
+    public func onScrollTargetVisibilityChange<ID: Hashable>(idType: ID.Type, threshold: Double = 0.5,
+                                                             _ action: @escaping ([ID]) -> Void) -> some View { self }
+
     @available(iOS 17.0, *)
     public func scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View {
-        background(EncorePositionProbe(position: position.wrappedValue))
+        modifier(EncorePositionModifier(position: position.wrappedValue, anchor: anchor))
+    }
+}
+
+@available(iOS 17.0, *)
+@frozen public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
+    public var base: any ScrollTargetBehavior
+    public init(_ base: some ScrollTargetBehavior) { self.base = base }
+    public func updateTarget(_ target: inout ScrollTarget, context: ScrollTargetBehaviorContext) { base.updateTarget(&target, context: context) }
+}
+
+@available(iOS 17.0, *)
+public struct ScrollContentOffsetAdjustmentBehavior {
+    let isDisabled: Bool
+    public static var automatic: Self { Self(isDisabled: false) }
+    public static var disabled: Self { Self(isDisabled: true) }
+}
+@available(iOS 17.0, *)
+extension Transaction {
+    public var scrollTargetAnchor: UnitPoint? { get { nil } set {} }
+    public var scrollPositionUpdatePreservesVelocity: Bool { get { false } set {} }
+    public var scrollContentOffsetAdjustmentBehavior: EncoreSwiftUIMissing::ScrollContentOffsetAdjustmentBehavior {
+        get { .automatic } set {}
     }
 }
 

@@ -10,6 +10,9 @@ public struct TimeDataSource<Value>: @unchecked Sendable {
 @available(iOS 17.0, *)
 extension TimeDataSource {
     public static var currentDate: EncoreSwiftUIMissing::TimeDataSource<Date> { .init(read: { Date() }) }
+    public static func durationOffset(to date: Date) -> EncoreSwiftUIMissing::TimeDataSource<Duration> {
+        .init(read: { .seconds(Date().timeIntervalSince(date)) })
+    }
 }
 
 @available(iOS 18.0, *)

@@ -50,6 +50,14 @@ extension View {
     }
 
     public func phaseAnimator<Phase: Equatable>(
+        _ phases: some Sequence<Phase>,
+        @ViewBuilder content: @escaping (EncoreSwiftUIMissing::PlaceholderContentView<Self>, Phase) -> some View,
+        animation: @escaping (Phase) -> Animation? = { _ in .default }
+    ) -> some View {
+        encoreShown(in: EncoreSwiftUIMissing::PhaseAnimator(phases, content: { content(.init(), $0) }, animation: animation))
+    }
+
+    public func phaseAnimator<Phase: Equatable>(
         _ phases: some Sequence<Phase>, trigger: some Equatable,
         @ViewBuilder content: @escaping (EncoreSwiftUIMissing::PlaceholderContentView<Self>, Phase) -> some View,
         animation: @escaping (Phase) -> Animation? = { _ in .default }

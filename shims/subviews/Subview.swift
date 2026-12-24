@@ -24,6 +24,7 @@ public struct SubviewsCollection: View, RandomAccessCollection {
     public typealias SubSequence = SubviewsCollectionSlice
     private let elements: [Subview]
 
+    init(_ elements: [Subview]) { self.elements = elements }
     init(_ children: _VariadicView.Children) {
         elements = children.enumerated().map { Subview(index: $0.offset, content: AnyView($0.element), values: $0.element[ElementTraits.self]) }
     }

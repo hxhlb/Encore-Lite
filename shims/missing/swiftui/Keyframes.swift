@@ -113,8 +113,21 @@ struct EncoreTrackPair<First: KeyframeTrackContent, Second: KeyframeTrackContent
 }
 
 @available(iOS 17.0, *)
+struct EncoreTrackList<Item: KeyframeTrackContent>: KeyframeTrackContent {
+    typealias Value = Item.Value
+    let items: [Item]
+    var _encoreSegments: [EncoreSegment<Item.Value>] { items.flatMap(\._encoreSegments) }
+}
+@available(iOS 17.0, *)
+struct EncoreNoTrack<Value: Animatable>: KeyframeTrackContent {}
+
+@available(iOS 17.0, *)
 @resultBuilder
 public struct KeyframeTrackContentBuilder<Value: Animatable> {
+    public static func buildBlock() -> some KeyframeTrackContent<Value> { EncoreNoTrack<Value>() }
+    public static func buildArray<K: KeyframeTrackContent>(_ components: [K]) -> some KeyframeTrackContent<Value> where Value == K.Value {
+        EncoreTrackList(items: components)
+    }
     public static func buildExpression<K: KeyframeTrackContent>(_ expression: K) -> K where Value == K.Value {
         expression
     }
@@ -160,14 +173,38 @@ public struct EncoreTrack<Root> {
 }
 
 @available(iOS 17.0, *)
+public struct _ResolvedKeyframes<Value> {
+    var tracks: [EncoreTrack<Value>] = []
+}
+
+@available(iOS 17.0, *)
 public protocol Keyframes<Value> {
     associatedtype Value
-    var _encoreTracks: [EncoreTrack<Value>] { get }
+    associatedtype Body: EncoreSwiftUIMissing::Keyframes
+    @EncoreSwiftUIMissing::KeyframesBuilder<Value> var body: Body { get }
+    func _resolve(into resolved: inout EncoreSwiftUIMissing::_ResolvedKeyframes<Value>, initialValue: Value, initialVelocity: Value?)
+}
+
+@available(iOS 17.0, *)
+extension Keyframes where Value == Body.Value {
+    public func _resolve(into resolved: inout EncoreSwiftUIMissing::_ResolvedKeyframes<Value>, initialValue: Value, initialVelocity: Value?) {
+        body._resolve(into: &resolved, initialValue: initialValue, initialVelocity: initialVelocity)
+    }
 }
 
 @available(iOS 17.0, *)
 extension Keyframes {
-    public var _encoreTracks: [EncoreTrack<Value>] { [] }
+    func encoreTracks(from initial: Value) -> [EncoreTrack<Value>] {
+        var resolved = EncoreSwiftUIMissing::_ResolvedKeyframes<Value>()
+        _resolve(into: &resolved, initialValue: initial, initialVelocity: nil)
+        return resolved.tracks
+    }
+}
+
+@available(iOS 17.0, *)
+extension Never: EncoreSwiftUIMissing::Keyframes {
+    public typealias Value = Never
+    public func _resolve(into resolved: inout EncoreSwiftUIMissing::_ResolvedKeyframes<Never>, initialValue: Never, initialVelocity: Never?) {}
 }
 
 // The generic parameter Apple calls Value is the track's value; Keyframes.Value is the root.
@@ -189,7 +226,13 @@ public struct KeyframeTrack<Root, TrackValue, Content: KeyframeTrackContent>: Ke
         self.content = content
     }
 
-    public var _encoreTracks: [EncoreTrack<Root>] {
+    public var body: Never { return fatalError() }
+    public init(@KeyframeTrackContentBuilder<Root> content: () -> Content) where Root == TrackValue { self.init(whole: content()) }
+
+    public func _resolve(into resolved: inout EncoreSwiftUIMissing::_ResolvedKeyframes<Root>, initialValue: Root, initialVelocity: Root?) {
+        resolved.tracks += tracks
+    }
+    private var tracks: [EncoreTrack<Root>] {
         let segments = content._encoreSegments
         let keyPath = self.keyPath
         return [EncoreTrack(duration: segments.reduce(0) { $0 + $1.duration }) { root, initial, time in
@@ -212,12 +255,20 @@ public struct KeyframeTrack<Root, TrackValue, Content: KeyframeTrackContent>: Ke
 }
 
 @available(iOS 17.0, *)
+struct EncoreNoKeyframes<Value>: Keyframes {
+    var body: Never { return fatalError() }
+    func _resolve(into resolved: inout EncoreSwiftUIMissing::_ResolvedKeyframes<Value>, initialValue: Value, initialVelocity: Value?) {}
+}
+
+@available(iOS 17.0, *)
 struct EncoreKeyframePair<First: Keyframes, Second: Keyframes>: Keyframes where First.Value == Second.Value {
     typealias Value = First.Value
     let first: First
     let second: Second
-    var _encoreTracks: [EncoreTrack<First.Value>] {
-        first._encoreTracks + second._encoreTracks
+    var body: Never { return fatalError() }
+    func _resolve(into resolved: inout EncoreSwiftUIMissing::_ResolvedKeyframes<Value>, initialValue: Value, initialVelocity: Value?) {
+        first._resolve(into: &resolved, initialValue: initialValue, initialVelocity: initialVelocity)
+        second._resolve(into: &resolved, initialValue: initialValue, initialVelocity: initialVelocity)
     }
 }
 
@@ -245,6 +296,18 @@ public struct KeyframesBuilder<Value> {
                                          next: some Keyframes<Value>) -> some Keyframes<Value> {
         EncoreKeyframePair(first: accumulated, second: next)
     }
+    public static func buildBlock() -> some EncoreSwiftUIMissing::Keyframes<Value> { EncoreNoKeyframes<Value>() }
+    public static func buildArray<K: KeyframeTrackContent>(_ components: [K]) -> some KeyframeTrackContent<Value> where Value == K.Value {
+        EncoreTrackList(items: components)
+    }
+    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(first component: First)
+        -> KeyframeTrackContentBuilder<Value>.Conditional<Value, First, Second> where Value == First.Value, First.Value == Second.Value {
+        .init(.first(component))
+    }
+    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(second component: Second)
+        -> KeyframeTrackContentBuilder<Value>.Conditional<Value, First, Second> where Value == First.Value, First.Value == Second.Value {
+        .init(.second(component))
+    }
     public static func buildFinalResult<Content: Keyframes>(_ component: Content) -> Content
         where Value == Content.Value { component }
 }
@@ -256,7 +319,7 @@ public struct KeyframeTimeline<Value> {
 
     public init<K: Keyframes>(initialValue: Value, @KeyframesBuilder<Value> content: () -> K) where Value == K.Value {
         initial = initialValue
-        tracks = content()._encoreTracks
+        tracks = content().encoreTracks(from: initialValue)
     }
 
     init(initial: Value, tracks: [EncoreTrack<Value>]) {
@@ -265,6 +328,7 @@ public struct KeyframeTimeline<Value> {
     }
 
     public var duration: TimeInterval { tracks.map(\.duration).max() ?? 0 }
+    public func value(progress: Double) -> Value { value(time: progress * duration) }
 
     public func value(time: Double) -> Value {
         var value = initial

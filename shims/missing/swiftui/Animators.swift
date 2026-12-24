@@ -68,7 +68,7 @@ nonisolated public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Conte
     @MainActor private func play() {
         running?.cancel()
         let from = current ?? initialValue
-        let timeline = KeyframeTimeline(initial: from, tracks: keyframes(from)._encoreTracks)
+        let timeline = KeyframeTimeline(initial: from, tracks: keyframes(from).encoreTracks(from: from))
         let duration = timeline.duration
         guard duration > 0 else { return }
         running = Task { @MainActor in
@@ -92,6 +92,7 @@ nonisolated public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
     let trigger: EncoreTrigger
     let content: (Phase) -> Content
     let animation: (Phase) -> Animation?
+    var repeats = false
 
     private var _index: State<Int>
     private var _running: State<Task<Void, Never>?>
@@ -116,26 +117,37 @@ nonisolated public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
         _running = State(initialValue: nil)
     }
 
+    /// Without a trigger the phases go round for as long as the view is shown.
+    public init<Phases: Sequence>(_ phases: Phases, @ViewBuilder content: @escaping (Phase) -> Content,
+                                  animation: @escaping (Phase) -> Animation? = { _ in .default }) where Phase == Phases.Element {
+        self.init(phases, trigger: 0, content: content, animation: animation)
+        repeats = true
+    }
+
     @MainActor public var body: some View {
         // Apple traps on an empty sequence; show nothing instead.
         Group {
             if !phases.isEmpty { content(phases[min(index, phases.count - 1)]) }
         }
+        .onAppear { if repeats { play() } }
         .onChange(of: trigger) { _ in play() }
         .onDisappear { running?.cancel() }
     }
 
-    // One pass through the phases and back to the first. Animation durations cannot be read, so each
-    // step is given the default animation's 0.35 seconds.
+    // One pass through the phases and back to the first. Animation durations cannot be read, so
+    // encoreDuration reads them from the animation's description.
     @MainActor private func play() {
         running?.cancel()
         guard phases.count > 1 else { return }
         running = Task { @MainActor in
-            for step in Array(1..<phases.count) + [0] {
-                if Task.isCancelled { return }
-                withAnimation(animation(phases[step])) { index = step }
-                try? await Task.sleep(nanoseconds: 350_000_000)
-            }
+            repeat {
+                for step in Array(1..<phases.count) + [0] {
+                    if Task.isCancelled { return }
+                    let change = animation(phases[step])
+                    withAnimation(change) { index = step }
+                    try? await Task.sleep(nanoseconds: UInt64((change?.encoreDuration ?? 0.05) * 1e9))
+                }
+            } while repeats && !Task.isCancelled
         }
     }
 }

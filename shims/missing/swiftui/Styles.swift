@@ -64,7 +64,7 @@ extension Color {
 // allocate the result when it knows Resolved is Color.Resolved, so that is what gets written.
 @available(iOS 17.0, *)
 @_cdecl("encore_shape_style_resolve")
-func encoreShapeStyleResolve(_ result: UnsafeMutableRawPointer, _ environment: UnsafeRawPointer,
+public func encoreShapeStyleResolve(_ result: UnsafeMutableRawPointer, _ environment: UnsafeRawPointer,
                              _ style: UnsafeRawPointer, _ type: UnsafeRawPointer) {
     let metadata = unsafeBitCast(type, to: Any.Type.self)
     let values = environment.assumingMemoryBound(to: EnvironmentValues.self).pointee

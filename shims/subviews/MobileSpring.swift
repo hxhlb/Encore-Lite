@@ -4,7 +4,7 @@ import Foundation
 
 // Unit-mass damped oscillator. Evaluate the analytic solution to keep
 // animations stable even when an application misses several frames.
-public struct Spring: Equatable, Sendable {
+public struct Spring: Hashable, Sendable {
     public let response: Double
     public let dampingRatio: Double
     public init(response: Double, dampingRatio: Double) {
@@ -14,6 +14,34 @@ public struct Spring: Equatable, Sendable {
     public init(duration: Double, bounce: Double) {
         let b = min(1, max(-0.999, bounce))
         self.init(response: duration, dampingRatio: b < 0 ? 1 / (1 + b) : 1 - b)
+    }
+    // Unit mass: the stiffness and damping follow from the response.
+    public init(mass: Double = 1, stiffness: Double, damping: Double, allowOverDamping: Bool = false) {
+        let omega = sqrt(max(0.0001, stiffness / max(0.0001, mass)))
+        let ratio = damping / (2 * max(0.0001, mass) * omega)
+        self.init(response: 2 * Double.pi / omega, dampingRatio: allowOverDamping ? ratio : min(1, ratio))
+    }
+    public init(settlingDuration: Double, dampingRatio: Double, epsilon: Double = 0.001) {
+        let unit = Spring(response: 1, dampingRatio: dampingRatio).settlingDuration(target: 1.0, initialVelocity: 0.0, epsilon: epsilon)
+        self.init(response: unit.isFinite && unit > 0 ? settlingDuration / unit : settlingDuration, dampingRatio: dampingRatio)
+    }
+    public var mass: Double { 1 }
+    public var stiffness: Double { omega * omega }
+    public var damping: Double { 2 * dampingRatio * omega }
+    public var settlingDuration: Double { settlingDuration(target: 1.0, initialVelocity: 0.0, epsilon: 0.001) }
+    public func value<V: Animatable>(fromValue: V, toValue: V, initialVelocity: V, time: Double) -> V {
+        var result = fromValue
+        var delta = toValue.animatableData
+        delta -= fromValue.animatableData
+        result.animatableData = fromValue.animatableData + value(target: delta, initialVelocity: initialVelocity.animatableData, time: time)
+        return result
+    }
+    public func velocity<V: Animatable>(fromValue: V, toValue: V, initialVelocity: V, time: Double) -> V {
+        var result = fromValue
+        var delta = toValue.animatableData
+        delta -= fromValue.animatableData
+        result.animatableData = velocity(target: delta, initialVelocity: initialVelocity.animatableData, time: time)
+        return result
     }
     public var duration: Double { response }
     public var bounce: Double { dampingRatio > 1 ? 1 / dampingRatio - 1 : 1 - dampingRatio }

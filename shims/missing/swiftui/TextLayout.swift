@@ -20,11 +20,22 @@ extension Text {
             public static var disablesSubpixelQuantization: DrawingOptions { DrawingOptions(rawValue: 1) }
         }
 
+        @frozen public struct CharacterIndex: Comparable, Hashable, Strideable, Sendable {
+            @usableFromInline var value: Int
+            @usableFromInline init(value: Int) { self.value = value }
+            public static func < (lhs: Self, rhs: Self) -> Bool { lhs.value < rhs.value }
+            public func advanced(by n: Int) -> Self { Self(value: value + n) }
+            public func distance(to other: Self) -> Int { other.value - value }
+        }
+
         public struct RunSlice {
+            public var characterIndices: [CharacterIndex] { [] }
             public var typographicBounds: TypographicBounds { TypographicBounds() }
         }
 
         public struct Run: RandomAccessCollection {
+            public var characterIndices: [CharacterIndex] { [] }
+            public subscript<T: TextAttribute>(key: T.Type) -> T? { nil }
             let items: [RunSlice]
             public var startIndex: Int { 0 }
             public var endIndex: Int { items.count }
