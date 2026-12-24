@@ -6,7 +6,7 @@ that need it are adapted for iOS 16's SwiftUI, and may not work.
 
 It needs iOS 16.0 to 16.7 on any chip, a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
 ElleKit, and AppSync Unified. The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
-has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.1).
+has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.0.3 and 16.1).
 The repository also carries ElleKit, so that Sileo can install it as a dependency: the author's official release, unmodified,
 with its license. It carried AppSync Unified too until 0.2.0. Other repositories have the same files under another package name
 (CyPwn's is `xyz.cypwn.appsyncunified`), and dpkg refuses to install ours over them. The package accepts any of those names.
@@ -42,6 +42,23 @@ without decrypting them again, in a few seconds each, and stay as they were if a
 
 On a rootful jailbreak the libraries are at the paths apps name, except `ImagePlayground` and `ContactProvider`. `/System` is read-only on
 some of these jailbreaks, so they are in `/usr/lib/encore-lite`, and the apps' load commands are changed to that (0.3.2; before it, dpkg failed there).
+
+## iOS 16.0 to 16.3
+
+What iOS 16.1 to 16.4 added is in `shims/older16`, and used only where the system lacks it.
+
+ActivityKit became a public framework in iOS 16.1. iOS 16.0 has the same library as a private one, so an app's calls to it went to
+address 0: Muse stopped after signing in and Grok at launch. `encore-patch` gives the apps the path that exists
+(`encore_present_path` in `rewrite.cpp`; the Mac's `rewrite_app.py` does not, it is for phones on 16.7), and `EncoreApps16` takes ActivityKit's names from the one the app loaded. The content of
+an activity (16.2), the Dynamic Island (16.1) and widgets inside `if #available` (16.1) have stand-ins.
+
+No phone with iOS 16.0 was at hand. The stand-ins ran on iOS 16.7 in place of the system's own: a Live Activity from start to end, and the
+widgets of Muse, Todoist and Duolingo, which gave the same descriptions as with the system's. The path was checked with the shared cache of 16.0.3.
+
+## Opened before it is ready
+
+`EncoreLaunch` holds an app back until it is adapted. An app that could not be adapted opens, says why, and most likely closes at once with
+"Library missing" in its crash report. Until SpringBoard has been restarted after the first installation nothing is held back.
 
 ## Rootless
 

@@ -51,7 +51,7 @@ def compile_objects(work, modern=False):
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
     ios = sdk + '/System/iOSSupport'
     swift = ['xcrun', 'swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution',
-             '-parse-as-library', '-target-cpu', 'apple-a9']
+             '-parse-as-library', '-target-cpu', 'apple-a9', '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'ActivityKit']
     cat = ['-target', 'arm64-apple-ios16.0-macabi', '-F', ios + '/System/Library/Frameworks', '-I', ios + '/usr/include',
            '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'AppKit']
     desk = ['-target', 'arm64-apple-macosx13.0']
@@ -240,7 +240,6 @@ def compile_objects(work, modern=False):
         overlay_off = ['-Xfrontend', '-disable-cross-import-overlays']
         sw('EncoreStoreUI', ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))],
            'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
-        c('storeui/Period.s', clang + desk, False)
         for name, abi in (('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
                           ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit'),
                           ('FileTypes', 'UniformTypeIdentifiers')):
@@ -288,6 +287,15 @@ def compile_objects(work, modern=False):
         objects.append(work / 'immortal-count.o')
         for source, abi in (('WebSignIn', '_AuthenticationServices_SwiftUI'), ('Purchases', 'StoreKit'), ('Foreground', 'AppIntents')):
             sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi)
+        # Modules written like the system's own, whose SDK versions are closed to Catalyst or already have what is added here.
+        older = ROOT / 'shims/older16'
+        for name, source, abi in (('EncoreActivityStub', 'ActivityKit', 'ActivityKit'), ('EncoreWidgetStub', 'WidgetKit', 'WidgetKit')):
+            run(swift + cat + checks_off + ['-I', work, '-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi,
+                                            '-emit-module', '-emit-module-path', name + '.swiftmodule', older / 'stub' / (source + '.swift')])
+        for source, abi in (('Activities', 'ActivityKit'), ('DynamicIsland', 'WidgetKit'), ('LimitedAvailability', 'SwiftUI'), ('Smaller', None)):
+            sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi, extra=checks_off + noauto)
+        c('../older16/Later.c', cdesk, False)
+        c('../older16/MusicError.s', clang + desk, False)
 
     # ---- other frameworks ---------------------------------------------------------------------------------------
     sw('EncoreVisionSeam', ['frameworks/Vision.swift'], 'Vision.o', 'Vision',

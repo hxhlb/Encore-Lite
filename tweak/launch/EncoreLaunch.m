@@ -1,4 +1,4 @@
-// EncoreLaunch: say that an app is still being adapted instead of letting it crash.
+// EncoreLaunch: say that an app is still being adapted, or could not be, instead of letting it crash without a word.
 //
 // Loaded into SpringBoard. An app that needs iOS 17 or 18 stops at launch until encore-patch has replaced its program, and opening it
 // meanwhile disturbs the decryption, which launches it too. The decryption's own launches are suspended ones and pass.
@@ -23,7 +23,7 @@ static IMP hook(const char *cls, const char *name, const char *types, id block) 
 }
 
 // The alert goes through the system's notification service, which SpringBoard itself answers: never wait for it on the main thread.
-static void explain(NSString *name, NSString *app) {
+static void explain(NSString *header, NSString *message, NSString *app) {
     static dispatch_queue_t queue; static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("dev.encore.launch", DISPATCH_QUEUE_SERIAL); });
     dispatch_async(queue, ^{
@@ -37,14 +37,14 @@ static void explain(NSString *name, NSString *app) {
         };
         dismiss();                          // tapped again: one alert, not a pile
         NSDictionary *alert = @{
-            @"AlertHeader": [NSString stringWithFormat:@"“%@” Is Not Ready Yet", name],
-            @"AlertMessage": @"Encore Lite is still adapting it for iOS 16. This usually takes about a minute. Try again shortly.",
+            @"AlertHeader": header,
+            @"AlertMessage": message,
             @"DefaultButtonTitle": @"OK",
         };
         SInt32 error = 0;
         shown = create(NULL, 0, 0, &error, (__bridge CFDictionaryRef)alert);
         if (error) os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no alert (%d)", (int)error);
-        if (!shown) return;
+        if (!shown || !app) return;
         // It would stay until someone taps OK: take it away when the app is ready.
         timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
         dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 4);
@@ -55,10 +55,19 @@ static void explain(NSString *name, NSString *app) {
 
 static BOOL held(id application) {
     NSURL *url = get(application, "bundleURL");
-    if (![url isKindOfClass:NSURL.class] || !encoreWaits(url.path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS)) return NO;
+    if (![url isKindOfClass:NSURL.class]) return NO;
+    const BOOL waits = encoreWaits(url.path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS);
+    NSString *failure = waits ? nil : encoreFailure(url.path, ENCORE_LAUNCH_STATE);
+    if (!waits && !failure) return NO;
     NSString *name = get(application, "displayName");
-    explain([name isKindOfClass:NSString.class] && name.length ? name : url.lastPathComponent.stringByDeletingPathExtension, url.path);
-    return YES;
+    if (![name isKindOfClass:NSString.class] || !name.length) name = url.lastPathComponent.stringByDeletingPathExtension;
+    if (waits) explain([NSString stringWithFormat:@"“%@” Is Not Ready Yet", name],
+                       @"Encore Lite is still adapting it for iOS 16. This usually takes about a minute. Try again shortly.", url.path);
+    // It opens all the same, and most likely closes at once: say why.
+    else explain([NSString stringWithFormat:@"“%@” Could Not Be Adapted", name],
+                 [NSString stringWithFormat:@"It will probably close right away. Keep the phone unlocked: Encore Lite tries again within half an hour. "
+                                            "If this stays, use Export Logs in the Encore Lite app.\n\n%@", failure], nil);
+    return waits;
 }
 
 __attribute__((constructor)) static void start(void) {

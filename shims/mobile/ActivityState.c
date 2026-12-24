@@ -4,3 +4,7 @@
 #include <stdint.h>
 __attribute__((visibility("default")))
 const int32_t encoreActivityStatePending __asm__("_$s11ActivityKit0A5StateO7pendingyA2CmFWC") = 0x7fffffff;
+
+// ActivityState.stale (iOS 16.2), the same way.
+__attribute__((visibility("default")))
+const int32_t encoreActivityStateStale __asm__("_$s11ActivityKit0A5StateO5staleyA2CmFWC") = 0x7ffffffe;

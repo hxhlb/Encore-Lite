@@ -461,6 +461,27 @@ Bytes encore_move_libraries(const Bytes &original, const std::map<std::string, s
     return data;
 }
 
+// ActivityKit became a public framework in iOS 16.1. Before that the same library is there as a private one, and apps name a path
+// that does not exist: every call to it went to address 0 (Muse, Grok).
+std::string encore_present_path(const std::string &path, ExportSource &sys) {
+    static const std::map<std::string, std::string> earlier = {
+        {"/System/Library/Frameworks/ActivityKit.framework/ActivityKit", "/System/Library/PrivateFrameworks/ActivityKit.framework/ActivityKit"},
+    };
+    auto it = earlier.find(path);
+    return it != earlier.end() && !sys.ships(path) && sys.ships(it->second) ? it->second : path;
+}
+
+Bytes encore_present_libraries(const Bytes &original, ExportSource &sys, bool &changed) {
+    std::map<std::string, std::string> paths; std::set<std::string> moved;
+    eachCommand(original, [&](uint32_t cmd, uint32_t, uint64_t at) {
+        if (!isLoad(cmd)) return;
+        std::string path = cstring(original, at + load<uint32_t>(original, at + 8)), present = encore_present_path(path, sys);
+        if (present != path) paths[path] = present;
+    });
+    changed = !paths.empty();
+    return changed ? encore_move_libraries(original, paths, moved) : original;
+}
+
 bool encore_requires(const Bytes &d, const std::map<std::string, std::string> &paths) {
     bool yes = false;
     eachCommand(d, [&](uint32_t cmd, uint32_t, uint64_t at) {

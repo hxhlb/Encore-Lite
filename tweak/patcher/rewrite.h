@@ -62,6 +62,10 @@ bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &settings
 // Point the image's loads of the libraries in `paths` (install name -> path to load instead) there. The order of the libraries, and
 // so every import, stays the same. Adds what it moved to `moved`. Throws std::runtime_error when the header has no room.
 Bytes encore_move_libraries(const Bytes &original, const std::map<std::string, std::string> &paths, std::set<std::string> &moved);
+// Where this system has a library it does not have at the path apps name, or that path itself.
+std::string encore_present_path(const std::string &path, ExportSource &exports);
+// The image with those paths in its load commands. `changed`: it names such a library.
+Bytes encore_present_libraries(const Bytes &original, ExportSource &exports, bool &changed);
 // Whether the image cannot start without one of these libraries.
 bool encore_requires(const Bytes &original, const std::map<std::string, std::string> &paths);
 // Exported names and re-exported libraries of a Mach-O file (the compat library).

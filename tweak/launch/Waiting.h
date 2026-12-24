@@ -5,7 +5,7 @@
 #include <unistd.h>
 
 // Written by encore-patch (publish in patcher/main.mm): the paths of the apps it will not adapt now, because the user restored them
-// or adapting them failed. Without the file nothing is held back.
+// or adapting them failed ("left"), and why it failed ("failed"). Without the file nothing is held back.
 #define ENCORE_LAUNCH_STATE @"/private/var/tmp/encore-launch.plist"
 #define ENCORE_LAUNCH_MARKS @"/private/var/tmp/encore-decrypted"
 
@@ -27,6 +27,19 @@ static BOOL encoreEncrypted(NSString *program) {
         at += c[1];
     }
     return NO;
+}
+
+// Why encore-patch could not adapt the app, if it is still as the App Store delivered it.
+static NSString *encoreFailure(NSString *app, NSString *state) {
+    NSDictionary *failed = [NSDictionary dictionaryWithContentsOfFile:state][@"failed"];
+    if (![failed isKindOfClass:NSDictionary.class]) return nil;
+    NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
+    for (NSString *path in failed) {
+        if (![plain(path) isEqual:plain(app)] || ![failed[path] isKindOfClass:NSString.class]) continue;
+        NSString *program = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]][@"CFBundleExecutable"];
+        return [program isKindOfClass:NSString.class] && encoreEncrypted([app stringByAppendingPathComponent:program]) ? failed[path] : nil;
+    }
+    return nil;
 }
 
 static BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {

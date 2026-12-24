@@ -253,7 +253,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
 static NSString *adapterOf(const RewriteSettings &s) {
     CC_SHA256_CTX c; CC_SHA256_Init(&c);
     auto add = [&](const std::string &t) { CC_SHA256_Update(&c, t.c_str(), (CC_LONG)t.size() + 1); };
-    add(kEmbeds ? "1" : "2");               // the rules in rewrite.cpp: count up when they change
+    add(kEmbeds ? "3" : "4");               // the rules in rewrite.cpp: count up when they change
     for (auto *names : {&s.compatExports, &s.forced, &s.splitOverlaySymbols, &s.catalog}) {
         for (auto &n : std::set<std::string>(names->begin(), names->end())) add(n);
         add("");
@@ -292,7 +292,7 @@ static int probe(NSString *app) {
         ImportTable t;
         try { t = encore_parse_imports(readFile(path)); } catch (const std::runtime_error &) { continue; }
         for (auto &e : t.entries) {
-            const std::string &lib = e.library;
+            const std::string lib = encore_present_path(e.library, *exports);
             if (lib.compare(0, 16, "/System/Library/") && lib.compare(0, 9, "/usr/lib/")) continue;
             if (lib.find("EncoreApps16") != std::string::npos || !lib.compare(0, 15, "/usr/lib/encore")) continue;
             bool unlisted = !exports->listed(lib);
@@ -373,8 +373,9 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         }
         if (!looksLikeMacho(path)) continue;
         bool widget = false; for (NSString *w in widgets) widget |= [rel hasPrefix:w];
-        Bytes original = readFile(path); RewriteReport report;
+        Bytes original = readFile(path); RewriteReport report; bool present = false;
         try {
+            original = encore_present_libraries(original, exports, present);
             if (again) {                        // the rewriter knows the libraries by their usual names
                 std::map<std::string, std::string> usual; std::set<std::string> moved;
                 for (auto &p : embedded ? embeddedPaths(rel) : relocatedPaths()) usual[p.second] = p.first;
@@ -396,8 +397,8 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             // Left as it is, but what it loads from this package is not at the system's path.
             if (embedded && !encore_is_encrypted(original)) {
                 std::set<std::string> moved; Bytes out = encore_move_libraries(original, embeddedPaths(rel), moved);
-                if (!moved.empty()) { embedded->insert(moved.begin(), moved.end()); changes.push_back({rel, std::move(out), signingFor(original)}); }
-            }
+                if (!moved.empty() || present) { embedded->insert(moved.begin(), moved.end()); changes.push_back({rel, std::move(out), signingFor(original)}); }
+            } else if (present && !encore_is_encrypted(original)) changes.push_back({rel, original, signingFor(original)});
         }
     }
     if (embedded && !embedded->empty()) embedded->insert(kCompatName.UTF8String);       // the others may need it
@@ -815,14 +816,15 @@ static void refreshEmbedded(const std::vector<App> &apps) {
 static NSString *buildOf(const App &a) { return [NSString stringWithFormat:@"%@ %@", a.path, a.version]; }
 
 // Tells EncoreLaunch which apps not to hold back, although they are as the App Store delivered them: those the user restored, and
-// those that failed `tries` times. Paths, because an update of an app has another one and is new again.
+// those that failed `tries` times, with the reason. Paths, because an update of an app has another one and is new again.
 static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary *failures, int tries) {
-    NSMutableArray *left = [NSMutableArray array];
+    NSMutableArray *left = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary];
     for (auto &a : apps) {
         NSDictionary *failure = failures[a.identifier];
-        if ([skipped containsObject:a.identifier] || ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries)) [left addObject:a.path];
+        if ([skipped containsObject:a.identifier]) [left addObject:a.path];
+        else if ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries) { [left addObject:a.path]; failed[a.path] = text(failure[@"reason"]); }
     }
-    [@{@"left": left} writeToFile:kLaunchState atomically:YES];
+    [@{@"left": left, @"failed": failed} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
 }
 
@@ -885,7 +887,12 @@ static bool automaticPass() {
         if (![present containsObject:identifier]) remove(recordFolder(identifier));
     return again;
 }
-static int automatic() { while (automaticPass()) {} return 0; }
+static int automatic() {
+    // At once, so that nobody opens an app before the first pass looks at it: after an installation of the package there is no list.
+    publish(installedApps(), [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")], [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")], 3);
+    while (automaticPass()) {}
+    return 0;
+}
 
 static int restoreAll() {
     int failed = 0;

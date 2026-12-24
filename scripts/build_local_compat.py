@@ -92,7 +92,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
     frameworks = ios / 'System/Library/Frameworks'
     common = ['swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution', '-parse-as-library']
     if mobile:
-        common += ['-D', 'ENCORE_MOBILE', '-target-cpu', 'apple-a9']
+        common += ['-D', 'ENCORE_MOBILE', '-target-cpu', 'apple-a9', '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'ActivityKit']
     catalyst = ['-target', 'arm64-apple-ios16.0-macabi', '-F', frameworks, '-I', ios / 'usr/include']
     desktop = ['-target', 'arm64-apple-macosx13.0']
 
@@ -264,6 +264,9 @@ def compile_all(work, *, mobile=False, diagnostics=()):
                 and 'weak external' not in line]
         if flat:
             raise ValueError('Unbound mandatory mobile imports: ' + repr(flat))
+        # iOS 16.0 has it as a private framework: its names come from the one the app loaded (encore_present_path in the patcher).
+        if '(from ActivityKit)' in imports:
+            raise ValueError('ActivityKit is bound to its public path, which iOS 16.0 does not have')
         absent = absent_imports(imports)
         if absent:
             raise ValueError('iOS 16 does not have: ' + repr(absent))
