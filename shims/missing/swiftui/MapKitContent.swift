@@ -113,8 +113,9 @@ extension ForEach where Content: MapContent {
 
 // MARK: - Markers, annotations and shapes
 
-/// The text of a title: a Text's own string when it is a plain one, a key's localized string otherwise.
+/// The first text in a view.
 private func plain(_ value: Any, _ depth: Int = 0) -> String? {
+    if let text = value as? Text { return text._resolveText(in: EnvironmentValues()) }
     if let text = value as? String { return text }
     guard depth < 6 else { return nil }
     for child in Mirror(reflecting: value).children where child.label != "table" && child.label != "arguments" {
@@ -122,9 +123,7 @@ private func plain(_ value: Any, _ depth: Int = 0) -> String? {
     }
     return nil
 }
-private func localized(_ key: LocalizedStringKey) -> String? {
-    (Mirror(reflecting: key).children.first { $0.label == "key" }?.value as? String).map { NSLocalizedString($0, comment: "") }
-}
+private func localized(_ key: LocalizedStringKey) -> String? { Text(key)._resolveText(in: EnvironmentValues()) }
 
 public struct Marker<Label: View>: MapContent {
     let title: String?

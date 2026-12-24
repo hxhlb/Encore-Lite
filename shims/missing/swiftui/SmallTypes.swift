@@ -240,22 +240,6 @@ extension View {
     }
 }
 
-@available(iOS 17.0, *)
-extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
-    public init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) {
-        self.init { SwiftUI.Label(title, systemImage: name) } description: { description } actions: { EmptyView() }
-    }
-    public init<S: StringProtocol>(_ title: S, systemImage name: String, description: Text? = nil) {
-        self.init { SwiftUI.Label(title, systemImage: name) } description: { description } actions: { EmptyView() }
-    }
-    public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) {
-        self.init { SwiftUI.Label(title, image: name) } description: { description } actions: { EmptyView() }
-    }
-    public init<S: StringProtocol>(_ title: S, image name: String, description: Text? = nil) {
-        self.init { SwiftUI.Label(title, image: name) } description: { description } actions: { EmptyView() }
-    }
-}
-
 // A collapsible section. iOS 16's Section has no place for the state, so its rows are always shown.
 extension Section where Parent: View, Content: View, Footer == EmptyView {
     @available(iOS 17.0, *)

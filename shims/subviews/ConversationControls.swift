@@ -26,33 +26,6 @@ extension View {
     }
 }
 
-public struct SearchUnavailableContent {
-    public struct Label: View {
-        let query: String
-        public var body: some View {
-            VStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundColor(.secondary)
-                if query.isEmpty { Text("No Results") }
-                else { Text("No Results for “\(query)”") }
-            }
-        }
-    }
-    public struct Description: View {
-        public var body: some View { Text("Try a different search.") }
-    }
-    public struct Actions: View {
-        public var body: some View { EmptyView() }
-    }
-}
-
-extension ContentUnavailableView where Label == SearchUnavailableContent.Label,
-        Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
-    @_silgen_name("$s7SwiftUI22ContentUnavailableViewVA2A06SearchdC0V5LabelVRszAE11DescriptionVRs_AE7ActionsVRs0_rlE6search4textACyAgiKGSS_tFZ")
-    public static func search(text: String) -> Self {
-        Self(label: { Label(query: text) }, description: { Description() }, actions: { Actions() })
-    }
-}
-
 public struct IsSelectionEnabledTraitKey: _ViewTraitKey {
     public static var defaultValue: Bool { true }
 }

@@ -170,7 +170,7 @@ def compile_objects(work, modern=False):
             sw(mod, ['swiftui/ported/%s.swift' % source], source + '.o', abi)
     else:
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'Styles',
-                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Conformances', 'Paths',
+                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Conformances', 'Paths',
                                     'AccessibilityEnabled', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')

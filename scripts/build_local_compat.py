@@ -199,7 +199,7 @@ def compile_all(work, *, mobile=False, diagnostics=()):
             # The local baseline has empty stand-ins for part of the keyframe and phase animators and of UIKit gestures. Mixed
             # with the real ones from shims/missing they do not conform to each other's protocols, and the first use ends the app.
             real = {n for o in missing if o.suffix == '.o' for n in build_missing.defined(o)
-                    if re.search('[kK]eyframe|[pP]haseAnimator|22PlaceholderContentView|GestureRecognizerRepresentable|23UIGestureRecognizerType|^_[$]s7Symbols', n)}
+                    if re.search('[kK]eyframe|[pP]haseAnimator|22PlaceholderContentView|GestureRecognizerRepresentable|23UIGestureRecognizerType|^_[$]s7Symbols|22ContentUnavailableView|UnavailableContent', n)}
             objects = build_missing.hide(objects, real, work)
             taken = set().union(*(build_missing.defined(o) for o in objects if str(o).endswith('.o')))
             objects.extend(build_missing.without_duplicates(missing, taken, work))

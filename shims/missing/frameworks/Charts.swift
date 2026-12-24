@@ -98,11 +98,92 @@ extension BuilderTuple: AxisMark where repeat each T: AxisMark {
 
 // MARK: - Pie charts
 
-// iOS 16's charts have no polar coordinates. The mark takes part in the chart's legend and is not drawn.
+// iOS 16's charts have no polar coordinates. Each slice is a mark over the whole plot, cut to shape: that keeps the styles, the
+// legend and the order of the chart. A slice's place depends on all of them, and a chart lays out every mark before it draws
+// the first, so the values are collected in the one pass and used in the other.
+final class EncorePie {
+    var values: [Double] = []
+    var drawn = 0
+    static var current = EncorePie()
+}
+struct EncoreSlice: Shape {
+    let pie: EncorePie
+    let index: Int
+    let inner, outer: MarkDimension
+    let inset: CGFloat
+
+    private static func length(_ dimension: MarkDimension, of radius: CGFloat, otherwise: CGFloat) -> CGFloat {
+        for child in Mirror(reflecting: dimension).children {
+            for part in [child] + Array(Mirror(reflecting: child.value).children) {
+                guard let number = (part.value as? CGFloat) ?? (part.value as? Double).map({ CGFloat($0) }) else { continue }
+                switch part.label {
+                case "ratio": return radius * number
+                case "inset": return radius - number
+                default: return number
+                }
+            }
+        }
+        return otherwise
+    }
+    func path(in rect: CGRect) -> Path {
+        let total = pie.values.reduce(0, +), radius = min(rect.width, rect.height) / 2
+        guard index < pie.values.count, total > 0, radius > 0 else { return Path() }
+        let from = pie.values[..<index].reduce(0, +) / total * 2 * .pi - .pi / 2, to = from + pie.values[index] / total * 2 * .pi
+        let far = max(1, Self.length(outer, of: radius, otherwise: radius)), near = max(0, min(far, Self.length(inner, of: radius, otherwise: 0)))
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        func cut(_ r: CGFloat) -> Double { r > inset ? min((to - from) / 2, asin(Double(inset / r))) : (to - from) / 2 }
+        var path = Path()
+        path.addArc(center: center, radius: far, startAngle: .radians(from + cut(far)), endAngle: .radians(to - cut(far)), clockwise: false)
+        if near > 0 {
+            path.addArc(center: center, radius: near, startAngle: .radians(to - cut(near)), endAngle: .radians(from + cut(near)), clockwise: true)
+        } else {
+            let middle = (from + to) / 2, away = to - from < 2 * .pi - 0.001 && inset > 0 ? Double(inset) / max(0.2, sin((to - from) / 2)) : 0
+            path.addLine(to: CGPoint(x: center.x + cos(middle) * away, y: center.y + sin(middle) * away))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
 public struct SectorMark: ChartContent {
+    let value: Double
+    let inner, outer: MarkDimension
+    let inset: CGFloat
     public init(angle: PlottableValue<some Plottable>, innerRadius: MarkDimension = .automatic, outerRadius: MarkDimension = .automatic,
-                angularInset: CGFloat? = nil) {}
-    public var body: some ChartContent { RectangleMark().opacity(0) }
+                angularInset: CGFloat? = nil) {
+        func number(_ value: Any, _ depth: Int) -> Double? {
+            switch value {
+            case let v as Double: return v
+            case let v as any BinaryInteger: return Double(v)
+            case let v as any BinaryFloatingPoint: return Double(v)
+            case let v as Decimal: return NSDecimalNumber(decimal: v).doubleValue
+            default: break
+            }
+            guard depth < 5 else { return nil }
+            for child in Mirror(reflecting: value).children where child.label != "label" { if let found = number(child.value, depth + 1) { return found } }
+            return nil
+        }
+        value = max(0, number(angle, 0) ?? 0)
+        (inner, outer, inset) = (innerRadius, outerRadius, angularInset ?? 0)
+    }
+    public var body: Never { fatalError() }
+    private func slice(_ pie: EncorePie, _ index: Int) -> some ChartContent {
+        RectangleMark().clipShape(EncoreSlice(pie: pie, index: index, inner: inner, outer: outer, inset: inset))
+    }
+    private static func layout<C: ChartContent>(_ content: C, _ inputs: _ChartContentLayoutInputs) { C._layoutChartContent(content, inputs) }
+    private static func render<C: ChartContent>(_ content: C, _ inputs: _ChartContentRenderInputs) -> _ChartContentRenderOutputs {
+        C._renderChartContent(content, inputs)
+    }
+    public static func _layoutChartContent(_ content: SectorMark, _ inputs: _ChartContentLayoutInputs) {
+        if EncorePie.current.drawn > 0 { EncorePie.current = EncorePie() }
+        let pie = EncorePie.current
+        pie.values.append(content.value)
+        layout(content.slice(pie, pie.values.count - 1), inputs)
+    }
+    public static func _renderChartContent(_ content: SectorMark, _ inputs: _ChartContentRenderInputs) -> _ChartContentRenderOutputs {
+        let pie = EncorePie.current
+        defer { pie.drawn += 1 }
+        return render(content.slice(pie, pie.values.isEmpty ? 0 : pie.drawn % pie.values.count), inputs)
+    }
 }
 extension ChartProxy {
     public var plotSize: CGSize { plotAreaSize }
