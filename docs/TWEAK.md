@@ -21,7 +21,10 @@ with its license. It carried AppSync Unified too until 0.2.0. Other repositories
    binaries and shader libraries, signs them, keeps the originals and replaces the files. A failure is tried three times.
 3. `EncoreApps16` and the smaller libraries provide what the apps ask for. `widget-memory` raises the widgets' memory limit.
 
-The app does not open until step 2 has finished, about 20 to 60 seconds after the download.
+The app does not open until step 2 has finished, about 20 to 60 seconds after the download, or longer when others are in line before it.
+`EncoreLaunch` ([source](../tweak/launch/EncoreLaunch.m)), in SpringBoard, shows an alert when it is opened before that, instead of
+letting it crash. Apps that were restored, or could not be adapted, are not held back: `encore-patch` lists those in
+`/private/var/tmp/encore-launch.plist`. SpringBoard has to be restarted once after installing the package for this.
 
 ```
 encore-patch list                  what is installed, and its state
@@ -71,6 +74,7 @@ This packs components that the other build scripts left in `build/`; the version
 The rewriter is a C++ port of `scripts/rewrite_app.py` and `scripts/modern/retarget_metallib.py`. A change to one has to be made in
 the other, and these have to pass:
 
+- `tweak/tests/waiting.py`: which apps `EncoreLaunch` holds back.
 - `tweak/tests/parity_metallib.py`: every shader library, byte for byte.
 - `tweak/tests/parity_macho.py`: every binary of twelve apps, byte for byte before signing.
 - `tweak/tests/parity_device.py`: the same apps on the phone, with its own probe and system libraries. Some imports are bound

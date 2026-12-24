@@ -13,4 +13,9 @@ for job in dev.encore.widget-memory dev.encore.patch; do
     launchctl unload "@ROOT@/Library/LaunchDaemons/$job.plist" 2>/dev/null
     launchctl load "@ROOT@/Library/LaunchDaemons/$job.plist"
 done
+# SpringBoard loads EncoreLaunch when it starts: have Sileo offer to restart it.
+if [ -n "$CYDIA" ]; then
+    set -- $CYDIA
+    [ "$2" = 1 ] && echo finish:restart >&"$1"
+fi
 exit 0

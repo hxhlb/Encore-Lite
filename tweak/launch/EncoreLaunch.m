@@ -1,0 +1,84 @@
+// EncoreLaunch: say that an app is still being adapted instead of letting it crash.
+//
+// Loaded into SpringBoard. An app that needs iOS 17 or 18 stops at launch until encore-patch has replaced its program, and opening it
+// meanwhile disturbs the decryption, which launches it too. The decryption's own launches are suspended ones and pass.
+#import "Waiting.h"
+#include <dlfcn.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <os/log.h>
+
+static id get(id object, const char *name) {
+    SEL s = sel_registerName(name);
+    return [object respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(object, s) : nil;
+}
+
+// Only when the method has the arguments it has on iOS 16.7: another version may differ.
+static IMP hook(const char *cls, const char *name, const char *types, id block) {
+    Method m = class_getInstanceMethod(objc_getClass(cls), sel_registerName(name));
+    char plain[64] = {0}; size_t n = 0;                     // the encoding without the offsets
+    for (const char *t = m ? method_getTypeEncoding(m) : ""; *t && n < sizeof plain - 1; t++) if (*t < '0' || *t > '9') plain[n++] = *t;
+    if (strcmp(plain, types)) { os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no %{public}s %{public}s (%{public}s)", cls, name, plain); return NULL; }
+    return method_setImplementation(m, imp_implementationWithBlock(block));
+}
+
+// The alert goes through the system's notification service, which SpringBoard itself answers: never wait for it on the main thread.
+static void explain(NSString *name) {
+    static dispatch_queue_t queue; static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("dev.encore.launch", DISPATCH_QUEUE_SERIAL); });
+    dispatch_async(queue, ^{
+        static CFTypeRef shown;
+        CFTypeRef (*create)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef) = dlsym(RTLD_DEFAULT, "CFUserNotificationCreate");
+        SInt32 (*cancel)(CFTypeRef) = dlsym(RTLD_DEFAULT, "CFUserNotificationCancel");
+        if (!create || !cancel) return;
+        if (shown) { cancel(shown); CFRelease(shown); shown = NULL; }       // tapped again: one alert, not a pile
+        NSDictionary *alert = @{
+            @"AlertHeader": [NSString stringWithFormat:@"“%@” Is Not Ready Yet", name],
+            @"AlertMessage": @"Encore Lite is still adapting it for iOS 16. This usually takes about a minute. Try again shortly.",
+            @"DefaultButtonTitle": @"OK",
+        };
+        SInt32 error = 0;
+        shown = create(NULL, 0, 0, &error, (__bridge CFDictionaryRef)alert);
+        if (error) os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no alert (%d)", (int)error);
+    });
+}
+
+static BOOL held(id application) {
+    NSURL *url = get(application, "bundleURL");
+    if (![url isKindOfClass:NSURL.class] || !encoreWaits(url.path, ENCORE_LAUNCH_STATE)) return NO;
+    NSString *name = get(application, "displayName");
+    explain([name isKindOfClass:NSString.class] && name.length ? name : url.lastPathComponent.stringByDeletingPathExtension);
+    return YES;
+}
+
+__attribute__((constructor)) static void start(void) {
+    @autoreleasepool {
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        {   // Icons: the home screen, the dock, the App Library.
+            const char *name = "activateApplication:fromIcon:location:activationSettings:actions:"; SEL s = sel_registerName(name);
+            __block IMP old = NULL;
+            old = hook("SBUIController", name, "v@:@@@@@", ^(id self, id application, id icon, id location, id settings, id actions) {
+                if (!held(application)) ((void (*)(id, SEL, id, id, id, id, id))old)(self, s, application, icon, location, settings, actions);
+            });
+        }
+        {   // Everything that asks SpringBoard: the App Store's Open button, Spotlight, links.
+            NSString *const __unsafe_unretained *key = (NSString *const __unsafe_unretained *)dlsym(RTLD_DEFAULT, "FBSOpenApplicationOptionKeyActivateSuspended");
+            NSString *suspendedKey = key ? *key : nil;
+            if (!suspendedKey) return;          // the decryption's launches could not be told apart
+            const char *name = "systemService:handleOpenApplicationRequest:withCompletion:"; SEL s = sel_registerName(name);
+            __block IMP old = NULL;
+            old = hook("SBMainWorkspace", name, "v@:@@@?", ^(id self, id service, id request, void (^completion)(NSError *)) {
+                NSDictionary *options = get(get(request, "options"), "dictionary");
+                id suspended = [options isKindOfClass:NSDictionary.class] ? options[suspendedKey] : nil;
+                if (![suspended respondsToSelector:@selector(boolValue)] || ![suspended boolValue]) {
+                    id controller = get(objc_getClass("SBApplicationController"), "sharedInstanceIfExists"), identifier = get(request, "bundleIdentifier");
+                    SEL find = sel_registerName("applicationWithBundleIdentifier:");
+                    id application = identifier && [controller respondsToSelector:find] ? ((id (*)(id, SEL, id))objc_msgSend)(controller, find, identifier) : nil;
+                    if (application && held(application)) { if (completion) completion(nil); return; }
+                }
+                ((void (*)(id, SEL, id, id, id))old)(self, s, service, request, completion);
+            });
+        }
+        os_log(OS_LOG_DEFAULT, "EncoreLaunch: loaded");
+    }
+}

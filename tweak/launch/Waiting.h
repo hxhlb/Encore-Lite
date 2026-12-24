@@ -1,0 +1,42 @@
+// Whether an installed app still waits for encore-patch. Shared by EncoreLaunch and its test on the Mac.
+#import <Foundation/Foundation.h>
+#include <fcntl.h>
+#include <string.h>
+#include <unistd.h>
+
+// Written by encore-patch (publish in patcher/main.mm): the paths of the apps it will not adapt now, because the user restored them
+// or adapting them failed. Without the file nothing is held back.
+#define ENCORE_LAUNCH_STATE @"/private/var/tmp/encore-launch.plist"
+
+// Is the program as the App Store delivered it? encore-patch replaces it last, so this also tells when it has finished.
+static BOOL encoreEncrypted(NSString *program) {
+    int fd = open(program.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return NO;
+    uint32_t header[8] = {0}; NSMutableData *commands = nil;
+    if (pread(fd, header, 32, 0) == 32 && header[0] == 0xFEEDFACF && header[5] < (16 << 20)) {
+        commands = [NSMutableData dataWithLength:header[5]];
+        if (pread(fd, commands.mutableBytes, header[5], 32) != (ssize_t)header[5]) commands = nil;
+    }
+    close(fd);
+    const uint8_t *bytes = commands.bytes; size_t size = commands.length;
+    for (size_t at = 0, i = 0; i < header[4] && at + 24 <= size; i++) {
+        uint32_t c[6]; memcpy(c, bytes + at, 24);
+        if (c[1] < 8 || c[1] > size - at) return NO;
+        if (c[0] == 0x2c) return c[4] != 0;                 // LC_ENCRYPTION_INFO_64, cryptid
+        at += c[1];
+    }
+    return NO;
+}
+
+static BOOL encoreWaits(NSString *app, NSString *state) {
+    if (![app containsString:@"/containers/Bundle/Application/"]) return NO;
+    NSArray *left = [NSDictionary dictionaryWithContentsOfFile:state][@"left"];
+    if (![left isKindOfClass:NSArray.class]) return NO;
+    NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
+    for (NSString *path in left) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
+    NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
+    for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
+    if (minimum.intValue < 17 || minimum.intValue >= 26 || [identifier hasPrefix:@"com.apple."]) return NO;     // as in automaticPass
+    return encoreEncrypted([app stringByAppendingPathComponent:program]);
+}

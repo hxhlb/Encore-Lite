@@ -82,6 +82,7 @@ static NSString *const kEmbedded = @"Frameworks/encore-lite";              // in
 static NSString *const kMarkers = @"encore27/show-jailbreak";              // next to EncoreApps16 (shims/mobile/JailbreakHiding.m)
 static NSString *const kWork = @"/private/var/tmp";
 static NSString *const kApps = @"/var/containers/Bundle/Application";
+static NSString *const kLaunchState = @"/private/var/tmp/encore-launch.plist";    // read by EncoreLaunch in SpringBoard: launch/Waiting.h
 
 [[noreturn]] static void fail(NSString *format, ...) {
     va_list args; va_start(args, format);
@@ -663,6 +664,20 @@ static void refreshEmbedded(const std::vector<App> &apps) {
     }
 }
 
+static NSString *buildOf(const App &a) { return [NSString stringWithFormat:@"%@ %@", a.path, a.version]; }
+
+// Tells EncoreLaunch which apps not to hold back, although they are as the App Store delivered them: those the user restored, and
+// those that failed `tries` times. Paths, because an update of an app has another one and is new again.
+static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary *failures, int tries) {
+    NSMutableArray *left = [NSMutableArray array];
+    for (auto &a : apps) {
+        NSDictionary *failure = failures[a.identifier];
+        if ([skipped containsObject:a.identifier] || ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries)) [left addObject:a.path];
+    }
+    [@{@"left": left} writeToFile:kLaunchState atomically:YES];
+    chmod(kLaunchState.fileSystemRepresentation, 0644);
+}
+
 // Patches what the App Store installed or updated since the last run. An app that fails is tried again on later runs
 // (the phone may have been locked), three times for each version.
 static int automaticPass() {
@@ -674,6 +689,7 @@ static int automaticPass() {
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")] ?: [NSMutableDictionary dictionary];
     std::unique_ptr<RewriteSettings> settings; NSString *adapter = nil;
+    publish(apps, skipped, failures, 3);
     // New apps first: those patched by an older version work already.
     std::vector<std::pair<App, bool>> todo;
     for (bool update : {false, true}) for (auto &a : apps) if (a.major >= 17 && a.major < 26 && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
@@ -685,7 +701,7 @@ static int automaticPass() {
             if (!settings) { settings = std::make_unique<RewriteSettings>(settingsFrom(kData, kCompat)); adapter = adapterOf(*settings); }
             if ([record[@"adapter"] isEqual:adapter]) continue;
         }
-        NSString *build = [NSString stringWithFormat:@"%@ %@%@", a.path, a.version, update ? [@" " stringByAppendingString:adapter] : @""];
+        NSString *build = [buildOf(a) stringByAppendingString:update ? [@" " stringByAppendingString:adapter] : @""];
         NSDictionary *failure = failures[a.identifier]; int tries = [failure[@"build"] isEqual:build] ? [failure[@"tries"] intValue] : 0;
         if (tries >= 3) continue;
         try { if (update) updateApp(a, record, *settings); else patchApp(a); patched++; [failures removeObjectForKey:a.identifier]; }
@@ -695,6 +711,7 @@ static int automaticPass() {
         }
         [failures writeToFile:statePath(@"failures.plist") atomically:YES];
     }
+    if (!patched) publish(apps, skipped, failures, 1);      // no other pass follows: what failed waits for half an hour
     // Forget the files of apps that are gone.
     NSMutableSet *present = [NSMutableSet set]; for (auto &a : apps) [present addObject:a.identifier];
     if (present.count) for (NSString *identifier in [NSFileManager.defaultManager contentsOfDirectoryAtPath:statePath(@"apps") error:nil])
@@ -706,6 +723,7 @@ static int automatic() { while (automaticPass()) {} return 0; }
 
 static int restoreAll() {
     int failed = 0;
+    remove(kLaunchState);                   // nothing will be adapted any more
     for (NSString *identifier in [NSFileManager.defaultManager contentsOfDirectoryAtPath:statePath(@"apps") error:nil]) {
         try { restoreApp(identifier); } catch (const std::exception &e) { say(@"%@: %s", identifier, e.what()); failed = 1; }
     }
@@ -717,6 +735,7 @@ static void setSkipped(NSString *identifier, bool skipped) {
     NSMutableArray *list = [NSMutableArray arrayWithContentsOfFile:path] ?: [NSMutableArray array];
     [list removeObject:identifier]; if (skipped) [list addObject:identifier];
     makeFolder(kState); [list writeToFile:path atomically:YES];
+    publish(installedApps(), list, [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")], 3);
 }
 
 static int lockState() {                    // one run at a time
