@@ -45,6 +45,8 @@ import UIKit
         }
         changed()
     }
+    /// A behaviour of the app's own needs no targets: a header that folds away, for example.
+    func found(_ view: UIScrollView) { if scroll !== view { attach(view) } }
     private func attach(_ view: UIScrollView) {
         scroll = view
         watching = [view.observe(\.contentOffset) { [weak self] _, _ in MainActor.assumeIsolated { self?.changed() } }]
@@ -288,6 +290,23 @@ private struct WithTargets<Content: View>: View {
         content.environment(\.scrollTargets, targets)
     }
 }
+private struct TargetsFinder: View {
+    struct Probe: UIViewRepresentable {
+        let targets: ScrollTargets?
+        func makeUIView(context: Context) -> ScrollProbe {
+            let probe = ScrollProbe()
+            probe.isSetting = true
+            probe.isUserInteractionEnabled = false
+            return probe
+        }
+        func updateUIView(_ probe: ScrollProbe, context: Context) {
+            probe.handle = { [weak targets] scroll in targets?.found(scroll) }
+            probe.requestSample()
+        }
+    }
+    @Environment(\.scrollTargets) private var targets
+    var body: some View { Probe(targets: targets) }
+}
 private struct FollowTargets<Content: View>: View {
     let content: Content, type: any Hashable.Type, identify: (_VariadicView_Children.Element) -> AnyHashable?, listener: (ScrollTargets) -> Void
     let kept = State(initialValue: Token())
@@ -305,7 +324,7 @@ extension View {
     @_silgen_name("$s7SwiftUI4ViewPAAE18scrollTargetLayout9isEnabledQrSb_tF")
     public func encoreScrollTargets(isEnabled: Bool) -> some View { TargetLayout(content: self, isEnabled: isEnabled) }
 
-    func snapping(_ snap: ScrollTargets.Snap?, custom: Any?) -> some View { WithTargets(content: self) { if let snap { $0.snap = snap }; if let custom { $0.custom = custom } } }
+    func snapping(_ snap: ScrollTargets.Snap?, custom: Any?) -> some View { WithTargets(content: background(custom.map { _ in TargetsFinder() })) { if let snap { $0.snap = snap }; if let custom { $0.custom = custom } } }
 
     @_silgen_name("$s7SwiftUI4ViewPAAE14scrollPosition2id6anchorQrAA7BindingVyqd__SgG_AA9UnitPointVSgtSHRd__lF")
     public func encoreScrollID<ID: Hashable>(id: Binding<ID?>, anchor: UnitPoint?) -> some View { modifier(FollowID(id: id, anchor: anchor)) }
