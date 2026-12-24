@@ -643,6 +643,10 @@ public enum LayoutDirectionBehavior: Hashable, Sendable {
     public static var mirrors: Self { .mirrors(in: .rightToLeft) }
 }
 
+// Shape.layoutDirectionBehavior as a caller asks for it: iOS 16's Shape has no such requirement, so every shape gives the default.
+@_silgen_name("$s7SwiftUI5ShapeP23layoutDirectionBehaviorAA06LayouteF0OvgTj")
+public func encoreShapeDirection() -> LayoutDirectionBehavior { .mirrors }
+
 @frozen public struct _LayoutDirectionBehaviorEffect: ViewModifier {
     public var behavior: LayoutDirectionBehavior
     public func body(content: Content) -> some View {

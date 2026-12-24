@@ -79,17 +79,17 @@ final class EncoreToolbarItems {
         for child in children { collect(child.value, into: &items, depth: depth + 1) }
     }
 
-    @ToolbarContentBuilder public var body: some ToolbarContent {
+    @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
         let items = (storage as! EncoreToolbarItems).items
-        if items.count > 0 { ToolbarItem(placement: items[0].placement) { items[0].view } }
-        if items.count > 1 { ToolbarItem(placement: items[1].placement) { items[1].view } }
-        if items.count > 2 { ToolbarItem(placement: items[2].placement) { items[2].view } }
-        if items.count > 3 { ToolbarItem(placement: items[3].placement) { items[3].view } }
+        if items.count > 0 { ToolbarItem(id: "encore.0", placement: items[0].placement) { items[0].view } }
+        if items.count > 1 { ToolbarItem(id: "encore.1", placement: items[1].placement) { items[1].view } }
+        if items.count > 2 { ToolbarItem(id: "encore.2", placement: items[2].placement) { items[2].view } }
+        if items.count > 3 { ToolbarItem(id: "encore.3", placement: items[3].placement) { items[3].view } }
     }
 }
 
 @available(iOS 17.0, *)
-extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}
+extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}      // its items have identifiers
 
 // MARK: - Magnify gesture
 

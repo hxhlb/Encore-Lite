@@ -175,7 +175,7 @@ def compile_objects(work, modern=False):
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
-        sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI')
+        sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI', extra=checks_off)
         sw('EncoreStoreKitMissing', ['swiftui/StoreKitSubscriptions.swift'], 'storekit.o', '_StoreKit_SwiftUI')
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
