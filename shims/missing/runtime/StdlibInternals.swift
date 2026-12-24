@@ -38,3 +38,8 @@ public func _encoreStringValidate<Encoding: Unicode.Encoding>(
     }
   }
 }
+
+// `&*` became a requirement of FixedWidthInteger in iOS 18, so newer generic code asks the conformance for it. No conformance of iOS 16
+// has it, and it means the same for all.
+@_silgen_name("$ss17FixedWidthIntegerP2amoiyxx_xtFZTj")
+public func encoreWrappingMultiply<T: FixedWidthInteger>(_ a: T, _ b: T) -> T { a.multipliedReportingOverflow(by: b).partialValue }

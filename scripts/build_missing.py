@@ -259,6 +259,13 @@ def compile_objects(work, modern=False):
         sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
         sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift'], 'ConcurrencyMore.o', 'Swift', desk,
            extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])
+        def numbers():
+            sources = [SRC / 'runtime/Int128' / n for n in ('Int128.swift', 'UInt128.swift', 'Support.swift')]
+            define = [a for v in ('6.0', '6.2', '6.4') for a in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:macOS 13.0' % v)]
+            run(['-Onone' if a == '-O' else a for a in swift] + desk + define + checks_off + ['-suppress-warnings', '-enable-builtin-module', '-module-name', 'EncoreInt128',
+                '-Xfrontend', '-module-abi-name', '-Xfrontend', 'Swift', '-emit-object', *sources, '-o', 'Int128.o'])
+        objects.append(work / 'Int128.o')
+        pending.append(compilers.submit(numbers))
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
