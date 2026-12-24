@@ -75,6 +75,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     NSString *_signedURL;
     NSString *_appURL;
     NSString *_referer;
+    NSURLSession *_session;
     WKWebView *_webView;
     UIWindow *_hostWindow;
     void (^_progress)(NSString *);
@@ -99,7 +100,13 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     _loadedDL = NO;
     _downloadStarted = NO;
     _pollCount = 0;
+    _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
     dlog(@"start app id=%@", _appStoreID);
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        typeof(self) me = weakSelf;
+        if (me && !me->_downloadStarted) [me fail:@"decrypt.day took too long to give a download link."];
+    });
     [self report:@"Looking up app page…"];
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://decrypt.day/app/%@", _appStoreID]];
     if (!url) { [self fail:@"Bad App Store id"]; return; }
@@ -108,7 +115,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     [req setValue:kDecryptUA forHTTPHeaderField:@"User-Agent"];
     [req setValue:@"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" forHTTPHeaderField:@"Accept"];
     [req setValue:@"https://decrypt.day/" forHTTPHeaderField:@"Referer"];
-    [[NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+    [[_session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         NSHTTPURLResponse *h = (NSHTTPURLResponse *)resp;
         NSString *html = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         dlog(@"app page http=%ld len=%lu err=%@", (long)h.statusCode, (unsigned long)data.length, err ?: @"none");
@@ -152,6 +159,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
 }
 
 - (void)fetchFileList {
+    if (_finished) return;
     [self report:@"Finding download file…"];
     NSString *csv = cborPayloadCSV(_internalAppID, _version);
     NSString *boundary = [[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""];
@@ -168,7 +176,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     [req setValue:@"https://decrypt.day" forHTTPHeaderField:@"Origin"];
     [req setValue:_appURL forHTTPHeaderField:@"Referer"];
     [req setValue:@"*/*" forHTTPHeaderField:@"Accept"];
-    [[NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+    [[_session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         NSHTTPURLResponse *h = (NSHTTPURLResponse *)resp;
         dlog(@"files http=%ld len=%lu err=%@", (long)h.statusCode, (unsigned long)data.length, err ?: @"none");
         NSString *fileID = nil;
@@ -225,6 +233,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
 }
 
 - (void)startWebView {
+    if (_finished) return;
     [self report:@"Loading decrypt.day download page…"];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
@@ -352,10 +361,22 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {
     dlog(@"nav fail %@ %@", webView.URL.absoluteString, error);
+    [self pageFailed:error];
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     dlog(@"prov nav fail %@ %@", webView.URL.absoluteString, error);
+    [self pageFailed:error];
+}
+
+- (void)pageFailed:(NSError *)error {
+    // A page that navigates on before it has loaded reports the first load as cancelled.
+    if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled) return;
+    if (!_downloadStarted) [self fail:[NSString stringWithFormat:@"The decrypt.day page did not load: %@", error.localizedDescription]];
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    if (!_downloadStarted) [self fail:@"The decrypt.day page stopped unexpectedly."];
 }
 
 - (void)pollAndClick {
@@ -426,7 +447,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     req.timeoutInterval = 60;
     [req setValue:kDecryptUA forHTTPHeaderField:@"User-Agent"];
     [req setValue:_referer forHTTPHeaderField:@"Referer"];
-    [[NSURLSession.sharedSession downloadTaskWithRequest:req completionHandler:^(NSURL *location, NSURLResponse *resp, NSError *err) {
+    [[_session downloadTaskWithRequest:req completionHandler:^(NSURL *location, NSURLResponse *resp, NSError *err) {
         NSHTTPURLResponse *h = (NSHTTPURLResponse *)resp;
         long status = [h isKindOfClass:NSHTTPURLResponse.class] ? (long)h.statusCode : 0;
         NSString *quota = [h isKindOfClass:NSHTTPURLResponse.class] ? (h.allHeaderFields[@"x-quota-exceeded"] ?: h.allHeaderFields[@"X-Quota-Exceeded"]) : nil;
@@ -457,8 +478,8 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
             dispatch_async(dispatch_get_main_queue(), ^{ [self finishWithStatus:[NSString stringWithFormat:@"Downloaded %@ (%@ bytes)", dest, size] path:dest error:nil]; });
         } else {
             NSString *body = [[NSString alloc] initWithData:head encoding:NSISOLatin1StringEncoding] ?: @"";
-            NSString *reason = quota ? @"decrypt.day free download quota exceeded" : (status == 403 ? @"decrypt.day download rejected (403)" : [NSString stringWithFormat:@"unexpected response (%ld)", status]);
-            if ([body containsString:@"Quota Exceeded"]) reason = @"decrypt.day free download quota exceeded";
+            NSString *reason = quota ? @"decrypt.day says its download quota is exceeded. Try again later." : (status == 403 ? @"decrypt.day download rejected (403)" : [NSString stringWithFormat:@"unexpected response (%ld)", status]);
+            if ([body containsString:@"Quota Exceeded"]) reason = @"decrypt.day says its download quota is exceeded. Try again later.";
             dlog(@"download not IPA: %@", reason);
             dispatch_async(dispatch_get_main_queue(), ^{ [self fail:reason]; });
         }
@@ -470,12 +491,29 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     if (_progress) dispatch_async(dispatch_get_main_queue(), ^{ if (self->_progress) self->_progress(message); });
 }
 
+- (void)tearDown {
+    [_session invalidateAndCancel];
+    [_webView stopLoading];
+    _webView.navigationDelegate = nil;
+    [_webView.configuration.userContentController removeAllScriptMessageHandlers];      // it retains this object
+    [_webView removeFromSuperview];
+    _webView = nil;
+}
+
+- (void)cancel {
+    if (_finished) return;
+    _finished = YES;
+    dlog(@"cancelled");
+    [self tearDown];
+    _progress = nil;
+    _completion = nil;
+}
+
 - (void)fail:(NSString *)reason {
     if (_finished) return;
     _finished = YES;
     dlog(@"FAIL %@", reason);
-    [_webView removeFromSuperview];
-    _webView = nil;
+    [self tearDown];
     if (_completion) { void (^c)(NSString *, NSString *, NSString *) = _completion; _completion = nil; c(reason, nil, reason); }
 }
 
@@ -483,8 +521,7 @@ static NSString *cborPayloadCSV(NSString *appID, NSString *version) {
     if (_finished) return;
     _finished = YES;
     dlog(@"DONE %@", status);
-    [_webView removeFromSuperview];
-    _webView = nil;
+    [self tearDown];
     if (_completion) { void (^c)(NSString *, NSString *, NSString *) = _completion; _completion = nil; c(status, path, error); }
 }
 

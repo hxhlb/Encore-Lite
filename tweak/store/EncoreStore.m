@@ -1,12 +1,9 @@
 // EncoreStore: show GET* in the App Store and redirect downloads to decrypt.day.
 //
-// Loaded into the App Store app. When /private/var/tmp/encore-decryptday.on exists and the version
-// spoof is off, every GET/redownload button reads GET* and tapping it opens the EncoreLite app
-// to download from decrypt.day instead of going through the normal purchase flow.
+// Active when /private/var/tmp/encore-decryptday.on exists and the version spoof is off. Buttons that would download an app
+// read GET* and open the Encore Lite app; apps that are on the phone read OPEN, also where the App Store offers a redownload.
 //
-// The OfferButton (_TtC8AppStore11OfferButton) is a UIView, not a UIButton. Taps go through the
-// parent lockup view's gesture recognizer, not a method on the button itself. We intercept by
-// adding our own high-priority tap gesture recognizer on the button in layoutSubviews.
+// OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #include <objc/message.h>
@@ -16,11 +13,37 @@
 
 static NSString *const kDecryptDayOn = @"/private/var/tmp/encore-decryptday.on";
 static NSString *const kSpoofOff    = @"/private/var/tmp/encore-installer.off";
-static const void *kTapInstalledKey = &kTapInstalledKey;
 
 static BOOL active(void) {
     return access(kDecryptDayOn.fileSystemRepresentation, F_OK) == 0
         && access(kSpoofOff.fileSystemRepresentation, F_OK) == 0;
+}
+
+// ---- installed apps ----
+
+// App Store name -> bundle identifier. The store name ("Claude by Anthropic") often differs from the one on the Home Screen
+// ("Claude"); iTunesMetadata.plist next to the app has it. Apps installed without that file go by their own name.
+static NSDictionary<NSString *, NSString *> *installedApps;
+
+static void readInstalledApps(void) {
+    NSMutableDictionary *found = [NSMutableDictionary dictionary];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *base = @"/private/var/containers/Bundle/Application";
+    NSUInteger fromStore = 0;
+    for (NSString *uuid in [fm contentsOfDirectoryAtPath:base error:nil]) {
+        NSString *folder = [base stringByAppendingPathComponent:uuid];
+        for (NSString *app in [fm contentsOfDirectoryAtPath:folder error:nil]) {
+            if (![app hasSuffix:@".app"]) continue;
+            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[[folder stringByAppendingPathComponent:app] stringByAppendingPathComponent:@"Info.plist"]];
+            NSDictionary *meta = [NSDictionary dictionaryWithContentsOfFile:[folder stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
+            NSString *identifier = info[@"CFBundleIdentifier"], *name = meta[@"itemName"];
+            if (name) fromStore++;
+            else name = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"];
+            if ([identifier isKindOfClass:NSString.class] && [name isKindOfClass:NSString.class]) found[name] = identifier;
+        }
+    }
+    installedApps = found;
+    os_log(OS_LOG_DEFAULT, "EncoreStore: %lu installed apps, %lu with a store name", (unsigned long)found.count, (unsigned long)fromStore);
 }
 
 // ---- adam ID extraction ----
@@ -33,12 +56,12 @@ static NSMutableDictionary *nameToAdamID(void) {
 }
 
 static NSString *appNameNearButton(UIView *button) {
-    for (UIView *v = button.superview; v; v = v.superview) {
-        NSString *label = v.accessibilityLabel;
-        if (label.length > 1 && ![label isEqualToString:@"GET"] && ![label isEqualToString:@"GET*"]
-            && ![label isEqualToString:@"OPEN"])
-            return label;
-        if ([v isKindOfClass:UICollectionView.class]) break;
+    SEL title = sel_registerName("accessibilityTitleLabel");
+    for (UIView *v = button.superview; v && ![v isKindOfClass:UICollectionView.class]; v = v.superview) {
+        if (![v respondsToSelector:title]) continue;
+        id label = ((id (*)(id, SEL))objc_msgSend)(v, title);
+        NSString *text = [label isKindOfClass:UILabel.class] ? ((UILabel *)label).text : nil;
+        if (text.length) return text;
     }
     return nil;
 }
@@ -71,122 +94,132 @@ static NSString *adamIDForAppName(NSString *name) {
     return adamId.length ? adamId : nil;
 }
 
-// ---- Tap handler helper ----
+// ---- the button ----
 
-@interface EncoreStoreTapHelper : NSObject
+static NSString *const kGet = @"GET*", *const kOpen = @"OPEN";
+
+@interface EncoreStoreButton : NSObject        // what was added to one OfferButton
 @property (nonatomic, weak) UIView *button;
-- (void)handleTap:(UITapGestureRecognizer *)gr;
+@property (nonatomic, strong) UITapGestureRecognizer *tap;
+@property (nonatomic, strong) UILabel *overlay;
+@property (nonatomic, strong) UIImageView *cloud;
+@property (nonatomic, copy) NSString *openIdentifier;
 @end
 
-@implementation EncoreStoreTapHelper
-- (void)handleTap:(UITapGestureRecognizer *)gr {
-    UIView *btn = self.button ?: gr.view;
-    // Debug: dump the view hierarchy to find where the app name lives
-    for (UIView *v = btn.superview; v; v = v.superview) {
-        NSString *cls = NSStringFromClass(v.class);
-        os_log(OS_LOG_DEFAULT, "EncoreStore: walk %{public}@ label='%{public}@' id='%{public}@'",
-            cls, v.accessibilityLabel ?: @"-", v.accessibilityIdentifier ?: @"-");
-        // Check all labels in this view
-        if ([cls containsString:@"Lockup"] || [cls containsString:@"Cell"]) {
-            for (UIView *sub in v.subviews) {
-                if ([sub isKindOfClass:UILabel.class]) {
-                    os_log(OS_LOG_DEFAULT, "EncoreStore:   child label: '%{public}@'", ((UILabel *)sub).text ?: @"-");
-                }
-                for (UIView *inner in sub.subviews) {
-                    if ([inner isKindOfClass:UILabel.class]) {
-                        os_log(OS_LOG_DEFAULT, "EncoreStore:   grandchild label: '%{public}@'", ((UILabel *)inner).text ?: @"-");
-                    }
-                }
-            }
-        }
-        if ([v isKindOfClass:UICollectionView.class]) break;
+@implementation EncoreStoreButton
+- (void)handleTap:(UITapGestureRecognizer *)recognizer {
+    if (self.openIdentifier) {
+        id workspace = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("LSApplicationWorkspace"), sel_registerName("defaultWorkspace"));
+        BOOL opened = ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, sel_registerName("openApplicationWithBundleID:"), self.openIdentifier);
+        os_log(OS_LOG_DEFAULT, "EncoreStore: open %{public}@: %d", self.openIdentifier, opened);
+        return;
     }
-    NSString *name = appNameNearButton(btn);
-    os_log(OS_LOG_DEFAULT, "EncoreStore: tap intercepted, app='%{public}@'", name ?: @"(nil)");
-
-    if (!active()) return; // shouldn't happen but safety check
-
-    // Do the lookup on a background thread to avoid blocking the main thread
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+    NSString *name = appNameNearButton(self.button);
+    os_log(OS_LOG_DEFAULT, "EncoreStore: tap app='%{public}@'", name ?: @"(nil)");
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *adamID = adamIDForAppName(name);
+        if (!adamID) { os_log(OS_LOG_DEFAULT, "EncoreStore: no adam ID for '%{public}@'", name ?: @"?"); return; }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (adamID.length) {
-                NSString *url = [NSString stringWithFormat:@"encorelite://decrypt?id=id%@", adamID];
-                os_log(OS_LOG_DEFAULT, "EncoreStore: → decrypt.day id%{public}@", adamID);
-                [[UIApplication sharedApplication] openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
-            } else {
-                os_log(OS_LOG_DEFAULT, "EncoreStore: no adam ID for '%{public}@'", name ?: @"?");
-            }
+            os_log(OS_LOG_DEFAULT, "EncoreStore: decrypt.day id%{public}@", adamID);
+            NSURL *url = [NSURL URLWithString:[@"encorelite://decrypt?id=id" stringByAppendingString:adamID]];
+            [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
         });
     });
 }
 @end
 
-// ---- Hook: modify OfferButton appearance and install tap interceptor ----
-
-static void setLabelText(UIView *button, NSString *text) {
-    for (UIView *sub in button.subviews) {
-        if ([sub isKindOfClass:UILabel.class]) {
-            UILabel *lbl = (UILabel *)sub;
-            NSString *cur = lbl.text;
-            if ([cur isEqualToString:@"GET"] || [cur isEqualToString:@"OPEN"] || [cur isEqualToString:@"UPDATE"]
-                || [cur containsString:@"\u2601"]) {
-                lbl.text = text;
-                return;
-            }
-        }
-        for (UIView *inner in sub.subviews) {
-            if ([inner isKindOfClass:UILabel.class]) {
-                UILabel *lbl = (UILabel *)inner;
-                NSString *cur = lbl.text;
-                if ([cur isEqualToString:@"GET"] || [cur isEqualToString:@"OPEN"] || [cur isEqualToString:@"UPDATE"]) {
-                    lbl.text = text;
-                    return;
-                }
-            }
-        }
+static EncoreStoreButton *stateOf(UIView *button, BOOL create) {
+    static const char key;
+    EncoreStoreButton *state = objc_getAssociatedObject(button, &key);
+    if (!state && create) {
+        state = [EncoreStoreButton new];
+        state.button = button;
+        objc_setAssociatedObject(button, &key, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    return state;
+}
+
+// Buttons are reused for other apps, so each layout starts from what the App Store itself shows.
+static void restore(EncoreStoreButton *state) {
+    state.overlay.hidden = YES;
+    state.cloud.hidden = NO;
+    state.cloud = nil;
+    state.tap.enabled = NO;
+    state.openIdentifier = nil;
+}
+
+static UILabel *titleOf(UIView *button) {
+    UILabel *overlay = stateOf(button, NO).overlay;
+    for (UIView *sub in button.subviews)
+        if (sub != overlay && !sub.hidden && [sub isKindOfClass:UILabel.class] && ((UILabel *)sub).text.length) return (UILabel *)sub;
+    return nil;
+}
+
+static UIImageView *cloudOf(UIView *button) {
+    for (UIView *sub in button.subviews)
+        if ([sub isKindOfClass:UIImageView.class] && !sub.hidden && sub.frame.size.width > 0) return (UIImageView *)sub;
+    return nil;
+}
+
+static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIImageView *cloud) {
+    UIView *button = state.button;
+    if (title) {
+        if (![title.text isEqualToString:text]) title.text = text;
+    } else {
+        if (!state.overlay) {
+            UILabel *overlay = [UILabel new];
+            overlay.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+            overlay.textColor = UIColor.systemBlueColor;
+            overlay.translatesAutoresizingMaskIntoConstraints = NO;
+            state.overlay = overlay;
+            [button addSubview:overlay];
+            [NSLayoutConstraint activateConstraints:@[
+                [overlay.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
+                [overlay.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+            ]];
+        }
+        state.overlay.text = text;
+        state.overlay.hidden = NO;
+        state.cloud = cloud;
+        cloud.hidden = YES;
+    }
+    if (!state.tap) {
+        state.tap = [[UITapGestureRecognizer alloc] initWithTarget:state action:@selector(handleTap:)];
+        for (UIView *v = button; v; v = v.superview) {
+            for (UIGestureRecognizer *other in v.gestureRecognizers) [other requireGestureRecognizerToFail:state.tap];
+            if ([v isKindOfClass:UICollectionViewCell.class]) break;
+        }
+        [button addGestureRecognizer:state.tap];
+        button.userInteractionEnabled = YES;
+    }
+    state.tap.enabled = YES;
 }
 
 static IMP origLayout;
 static void hookedLayout(UIView *self, SEL _cmd) {
+    restore(stateOf(self, NO));
     ((void (*)(id, SEL))origLayout)(self, _cmd);
-    if (!active()) {
-        // If decrypt.day was turned off, remove our gesture recognizer
-        EncoreStoreTapHelper *existing = objc_getAssociatedObject(self, kTapInstalledKey);
-        if (existing) {
-            for (UIGestureRecognizer *gr in [self.gestureRecognizers copy]) {
-                if ([gr isKindOfClass:UITapGestureRecognizer.class] && gr.delegate == (id)existing) {
-                    [self removeGestureRecognizer:gr];
-                }
-            }
-            objc_setAssociatedObject(self, kTapInstalledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        return;
-    }
+    if (!active()) return;
 
-    setLabelText(self, @"GET*");
+    UILabel *title = titleOf(self);
+    UIImageView *cloud = title ? nil : cloudOf(self);
+    NSString *text = title.text;
+    BOOL download = cloud || [text isEqualToString:@"GET"] || [text isEqualToString:kGet];
+    if (!download && ![text isEqualToString:@"UPDATE"]) return;
 
-    // Install our tap gesture recognizer if not already present
-    if (!objc_getAssociatedObject(self, kTapInstalledKey)) {
-        EncoreStoreTapHelper *helper = [EncoreStoreTapHelper new];
-        helper.button = self;
-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:helper action:@selector(handleTap:)];
-        // Make our recognizer win over any existing ones on the button or its ancestors
-        for (UIGestureRecognizer *existing in self.gestureRecognizers) {
-            [existing requireGestureRecognizerToFail:tap];
-        }
-        // Also defeat recognizers on immediate parent views (the lockup)
-        for (UIView *v = self.superview; v; v = v.superview) {
-            for (UIGestureRecognizer *existing in v.gestureRecognizers) {
-                [existing requireGestureRecognizerToFail:tap];
-            }
-            if ([v isKindOfClass:UICollectionViewCell.class]) break;
-        }
-        [self addGestureRecognizer:tap];
-        self.userInteractionEnabled = YES;
-        // Retain the helper via associated object
-        objc_setAssociatedObject(self, kTapInstalledKey, helper, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSString *name = appNameNearButton(self), *identifier = name ? installedApps[name] : nil;
+    static NSMutableSet *logged;
+    if (!logged) logged = [NSMutableSet set];
+    NSString *line = [NSString stringWithFormat:@"'%@' store=%@ installed=%@", name, cloud ? @"cloud" : text, identifier];
+    if (![logged containsObject:line]) { [logged addObject:line]; os_log(OS_LOG_DEFAULT, "EncoreStore: %{public}@", line); }
+
+    if (identifier && download) {
+        EncoreStoreButton *state = stateOf(self, YES);
+        show(state, kOpen, title, cloud);
+        state.openIdentifier = identifier;
+    } else if (download || [text isEqualToString:@"UPDATE"]) {
+        if (identifier) return;                 // a real update of an installed app
+        show(stateOf(self, YES), kGet, title, cloud);
     }
 }
 
@@ -195,6 +228,9 @@ __attribute__((constructor)) static void start(void) {
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         Class offer = objc_getClass("_TtC8AppStore11OfferButton");
         if (!offer) { os_log(OS_LOG_DEFAULT, "EncoreStore: OfferButton class not found"); return; }
+        readInstalledApps();
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(NSNotification *note) { readInstalledApps(); }];
         Method lay = class_getInstanceMethod(offer, @selector(layoutSubviews));
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
         os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", active(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));

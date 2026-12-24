@@ -15,5 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
               inHost:(UIWindow *)hostWindow
             progress:(void (^)(NSString *message))progress
           completion:(void (^)(NSString *status, NSString * _Nullable path, NSString * _Nullable error))completion;
+// Stops everything; the completion block is not called.
+- (void)cancel;
 @end
 NS_ASSUME_NONNULL_END

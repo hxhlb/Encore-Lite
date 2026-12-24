@@ -158,6 +158,82 @@ static NSData *collectLogsZip(void) {
     return [zip finish];
 }
 
+// ---- decrypt.day download screen --------------------------------------------
+@interface DownloadVC : UIViewController
+- (void)start:(NSString *)appID;
+@end
+@implementation DownloadVC {
+    UIButton *_close;
+    UIActivityIndicatorView *_spinner;
+    UIImageView *_result;
+    UILabel *_status;
+    DecryptDayDownloader *_downloader;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+
+    _close = [UIButton buttonWithType:UIButtonTypeSystem];
+    _close.titleLabel.font = [UIFont systemFontOfSize:17];
+    [_close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    _result = [UIImageView new];
+    _result.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:44];
+
+    _status = [UILabel new];
+    _status.font = [UIFont systemFontOfSize:15];
+    _status.textAlignment = NSTextAlignmentCenter;
+    _status.numberOfLines = 0;
+
+    for (UIView *v in @[_close, _spinner, _result, _status]) {
+        v.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:v];
+    }
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_close.topAnchor constraintEqualToAnchor:g.topAnchor constant:8],
+        [_close.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
+        [_close.heightAnchor constraintEqualToConstant:44],
+        [_spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [_spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [_result.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [_result.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [_status.topAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:40],
+        [_status.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:32],
+        [_status.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-32],
+    ]];
+}
+- (void)start:(NSString *)appID {
+    [_downloader cancel];
+    _result.image = nil;
+    [_spinner startAnimating];
+    [_close setTitle:@"Cancel" forState:UIControlStateNormal];
+    _status.textColor = UIColor.secondaryLabelColor;
+    _status.text = @"Starting…";
+    _downloader = [DecryptDayDownloader new];
+    __weak typeof(self) weakSelf = self;
+    [_downloader downloadApp:appID inHost:self.view.window progress:^(NSString *message) {
+        typeof(self) me = weakSelf;
+        if (me && me->_spinner.animating) me->_status.text = message;
+    } completion:^(NSString *status, NSString *path, NSString *error) {
+        [weakSelf finish:status failed:error != nil];
+    }];
+}
+- (void)finish:(NSString *)status failed:(BOOL)failed {
+    [_spinner stopAnimating];
+    _result.image = [UIImage systemImageNamed:failed ? @"exclamationmark.triangle" : @"checkmark.circle"];
+    _result.tintColor = failed ? UIColor.systemRedColor : UIColor.systemGreenColor;
+    _status.textColor = UIColor.labelColor;
+    _status.text = status;
+    if (!failed) [_close setTitle:@"Done" forState:UIControlStateNormal];
+}
+- (void)closeTapped {
+    [_downloader cancel];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
 // ---- view controller --------------------------------------------------------
 @interface EncoreVC : UIViewController <UITableViewDataSource>
 - (void)startDecryptDownload:(NSString *)appStoreID;
@@ -169,8 +245,7 @@ static NSData *collectLogsZip(void) {
     UILabel *_ddToggleSub;
     UITableView *_table;
     NSArray *_rows;
-    UILabel *_dlStatus;
-    DecryptDayDownloader *_decryptDownloader;
+    DownloadVC *_download;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -346,31 +421,12 @@ static NSData *collectLogsZip(void) {
     NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
     if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
     if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
-    if (_decryptDownloader) return;
-    UIWindow *host = self.view.window;
-    if (!host) return;
-    _dlStatus = [UILabel new];
-    _dlStatus.font = [UIFont systemFontOfSize:13];
-    _dlStatus.textColor = UIColor.secondaryLabelColor;
-    _dlStatus.numberOfLines = 0;
-    _dlStatus.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:_dlStatus];
-    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [_dlStatus.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-8],
-        [_dlStatus.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
-        [_dlStatus.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-20],
-    ]];
-    _dlStatus.text = @"Starting decrypt.day download…";
-    DecryptDayDownloader *dl = [DecryptDayDownloader new];
-    _decryptDownloader = dl;
-    [dl downloadApp:appID inHost:host progress:^(NSString *message) {
-        self->_dlStatus.text = message;
-    } completion:^(NSString *status, NSString *path, NSString *error) {
-        self->_decryptDownloader = nil;
-        self->_dlStatus.textColor = error ? UIColor.systemRedColor : UIColor.systemGreenColor;
-        self->_dlStatus.text = status;
-    }];
+    if (_download.presentingViewController) { [_download start:appID]; return; }
+    DownloadVC *download = _download = [DownloadVC new];
+    download.modalPresentationStyle = UIModalPresentationFullScreen;
+    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID]; }]; };
+    if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:present];
+    else present();
 }
 - (void)exportTapped:(UIButton *)sender {
     NSData *zip = collectLogsZip();

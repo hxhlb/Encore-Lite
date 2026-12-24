@@ -30,6 +30,8 @@ from apple_platform import target_platform  # noqa: E402
 
 PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]
 FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation']
+SUPPORT = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip() + '/System/iOSSupport/'
+UIKIT = ('-iframework', SUPPORT + 'System/Library/Frameworks', '-isystem', SUPPORT + 'usr/include', '-framework', 'UIKit')
 TIME = 1797984000      # fixed, so the same inputs give the same package
 # architecture -> its number in patcher/main.mm, where its files are, whether the libraries are copied into the apps, and how its launchd
 # jobs name one of iOS's own files (RootHide's tools take every path inside the jailbreak's folder).
@@ -223,8 +225,8 @@ def main():
                 pool.submit(device, PATCHER, architecture + '/encore-patch', '-std=c++17', '-DENCORE_JAILBREAK=%d' % number,
                             entitlements=HERE / 'patcher/entitlements.plist'),
                 *(pool.submit(device, [HERE / folder / (name + '.m')], '%s/%s.dylib' % (architecture, name), '-dynamiclib', '-install_name',
-                              '%s/%s%s.dylib' % (root, TWEAKS, name), architectures=('arm64', 'arm64e'))
-                  for folder, name in (('installer', 'EncoreInstaller'), ('launch', 'EncoreLaunch'), ('store', 'EncoreStore'))))
+                              '%s/%s%s.dylib' % (root, TWEAKS, name), *more, architectures=('arm64', 'arm64e'))
+                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('store', 'EncoreStore', UIKIT))))
         host.result()
         for architecture, (patcher, installer, launch, store) in built.items():
             files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), data)
