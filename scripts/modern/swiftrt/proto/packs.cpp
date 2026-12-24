@@ -27,6 +27,7 @@
 #include <mach/mach.h>
 #include <pthread.h>
 #include <sched.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -176,25 +177,37 @@ pthread_mutex_t pageLock = PTHREAD_MUTEX_INITIALIZER;
 // remap it over the page in one step. Call with pageLock held.
 void writeImage(const void *where, const void *bytes, size_t length) {
   while (length) {
-    vm_address_t at = (vm_address_t)where, page = at & ~(vm_address_t)(vm_page_size - 1), copy = 0, region = page;
+    vm_address_t at = (vm_address_t)where, page = at & ~(vm_address_t)(vm_page_size - 1);
     size_t part = page + vm_page_size - at < length ? page + vm_page_size - at : length;
-    vm_size_t regionSize = 0;
-    vm_region_basic_info_data_64_t info;
-    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-    mach_port_t object = MACH_PORT_NULL;
-    vm_prot_t current, maximum;
-    if (vm_region_64(mach_task_self(), &region, &regionSize, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count,
-                     &object) != KERN_SUCCESS ||
-        vm_allocate(mach_task_self(), &copy, vm_page_size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS)
-      __builtin_trap();
-    memcpy((void *)copy, (const void *)page, vm_page_size);
-    memcpy((void *)(copy + (at - page)), bytes, part);
-    vm_address_t target = page;
-    if (vm_protect(mach_task_self(), copy, vm_page_size, false, info.protection) != KERN_SUCCESS ||
-        vm_remap(mach_task_self(), &target, vm_page_size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), copy,
-                 false, &current, &maximum, VM_INHERIT_COPY) != KERN_SUCCESS)
-      __builtin_trap();
-    vm_deallocate(mach_task_self(), copy, vm_page_size);
+    // The VM calls below can fail transiently under memory pressure — the kernel reports
+    // "pmap_enter retried due to resource shortage" when a deeply generic app (e.g. Claude)
+    // instantiates a lot of metadata at once. Retry with a short backoff and only trap if it
+    // stays broken, instead of killing the app on the first hiccup.
+    for (int attempt = 0; ; attempt++) {
+      vm_address_t copy = 0, region = page;
+      vm_size_t regionSize = 0;
+      vm_region_basic_info_data_64_t info;
+      mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+      mach_port_t object = MACH_PORT_NULL;
+      vm_prot_t current, maximum;
+      kern_return_t kr = vm_region_64(mach_task_self(), &region, &regionSize, VM_REGION_BASIC_INFO_64,
+                                      (vm_region_info_t)&info, &count, &object);
+      if (kr == KERN_SUCCESS)
+        kr = vm_allocate(mach_task_self(), &copy, vm_page_size, VM_FLAGS_ANYWHERE);
+      if (kr == KERN_SUCCESS) {
+        memcpy((void *)copy, (const void *)page, vm_page_size);
+        memcpy((void *)(copy + (at - page)), bytes, part);
+        vm_address_t target = page;
+        kr = vm_protect(mach_task_self(), copy, vm_page_size, false, info.protection);
+        if (kr == KERN_SUCCESS)
+          kr = vm_remap(mach_task_self(), &target, vm_page_size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+                        mach_task_self(), copy, false, &current, &maximum, VM_INHERIT_COPY);
+        vm_deallocate(mach_task_self(), copy, vm_page_size);   // on success vm_remap took its own copy
+        if (kr == KERN_SUCCESS) break;
+      }
+      if (attempt >= 256) __builtin_trap();                    // persistent, not a transient shortage
+      if (attempt < 8) sched_yield(); else usleep(1000);       // yield first, then give the kernel time to recover
+    }
     where = (const char *)where + part;
     bytes = (const char *)bytes + part;
     length -= part;
