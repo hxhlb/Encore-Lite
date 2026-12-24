@@ -25,6 +25,8 @@ int spawn_suspended(const char *bundle_id, const char *exec_path,
 // then suspend the task. Mach-exception delivery short-circuits the
 // wait, so healthy targets are the only thing that pays the full
 // timeout.
-void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms);
+// `mapped` is called with the task suspended whenever dyld has announced more images.
+void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms,
+                           void (*mapped)(void *context), void *context);
 
 #endif // HELPER_SPAWN_H

@@ -55,5 +55,12 @@ extension SerialExecutor {
   public func checkIsolated() {}
 }
 
+// ExecutorJob.init(_: UnownedJob)
+@_silgen_name("$ss11ExecutorJobVyABScJcfC")
+public func _encoreExecutorJobFromUnownedJob(_ job: UInt) -> UInt { job }
+
+@_silgen_name("$sScJyScJs3JobVncfC")
+public func _encoreUnownedJobFromJob(_ job: UInt) -> UInt { job }
+
 @_silgen_name("$sScJyScJs11ExecutorJobVncfC")
 public func _encoreUnownedJobFromExecutorJob(_ job: UInt) -> UInt { job }

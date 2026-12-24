@@ -45,8 +45,26 @@ ones, so such apps cannot run on this phone.
   view that has not read its model again after 100, 300 and 900 ms. Diagnostic: with
   `/private/var/tmp/encore-log-observation` present, every observed read/write/refresh is appended to
   `/private/var/tmp/encore-observation.txt`.
+- An invalidated view with a property wrapper (`@Environment`, `@Bindable`, ...) is a `DynamicBody`. iOS 16 runs its body only
+  if a wrapper changed or it has no value yet, so a changed model did nothing: lists stayed on their loading rows. `Graph.c`
+  hooks `AGGraphGetOutputValue` (ElleKit) and answers "no value" once, for that attribute and that kind of rule only. The
+  observation log names the view of each refresh (`is DynamicBody<ViewBodyAccessor<...>>`); a refresh that no read follows is
+  a view that did not run.
+- `updateUIView` and `updateUIViewController` run under Observation too (`shims/subviews/RepresentableTracking.swift`).
+  `_makeView` of both protocols is in `forced.txt`; the replacement puts tracked versions into the type's witness table.
+- `UIGestureRecognizerRepresentable` is real (`shims/missing/swiftui/GestureRepresentable.swift`). The baseline's stand-in
+  returned the view unchanged. The recognizer sits on the hosting view and gets the touches within the view's place.
+- `highPriorityGesture` with a long press over a button (`GesturePriority.swift`, in `forced.txt`): iOS 16 never gives the
+  button its tap. A replacement for a function iOS 16 has must reach Apple's own through `compat_symbols.SYSTEM_NAMES` and
+  `SystemGesture.c`, or it finds itself. Result types must not contain an app's generic type if a conformance of it would have
+  to be looked up: Claude's binary has those records stripped, and the lookup gives NULL.
+- Touches: `HostHitTest.m` (a represented view that declines a touch lets it through) and `ControlTaps.m` (a SwiftUI tap
+  gesture around a UIKit control no longer cancels the control's touch).
+- `ImageAsset.m`: a picture with a scale below 1 has no image asset; asking for one raised an exception.
 - `SensoryFeedback` is complete (all iOS 17 members and nested types), `UITraitCollection` custom-trait readers
   return their absence, and the generated UIKit selector table covers ~300 iOS 17+ methods.
+- `scripts/crash_risk.py` needs the App Store original. A "decrypted original" that was dumped from an app already rewritten lists
+  nothing as missing (Claude's was).
 - Calls to functions iOS 16 lacks. The rewriter binds a weak, call-only import (called through `__stubs`, slot
   never loaded elsewhere, not a member of a type the app tests for, module in the core set SwiftUI/UIKit/
   Foundation/CoreGraphics/Combine/Swift/Observation/StoreKit) to the compat library's ordinal without changing
@@ -359,6 +377,11 @@ Objective-C methods. `shims/missing/` implements the imports (built by `scripts/
 `shims/mobile/AppSelectorGaps.m` answers the methods, returning zero for those whose absence only loses an effect.
 Some answers are placeholders: room scanning, translation, control widgets, shaders in custom styles, hover
 effects, and `https` callbacks for web sign-in (iOS 16 only supports custom schemes).
+
+Answering a call with zero is wrong for a function that is given work to run: the work is lost without a trace.
+`Task.startOnMainActor` was such a call, and Claude never submitted the sign-in code that was typed
+(`shims/missing/runtime/StartOnMainActor.swift`). When a button or field does nothing, look for the call with
+`/private/var/tmp/encore-log-missing`.
 
 ## The environment, child controllers and linked-on behavior
 

@@ -1,6 +1,7 @@
 """Resolve local Swift implementations before linking fallback symbols."""
 from pathlib import Path
 import re
+import struct
 import subprocess
 
 
@@ -21,6 +22,32 @@ def swiftui_name(symbol):
     ]:
         symbol = symbol.replace(old, new)
     return symbol
+
+
+# Functions that iOS 16 has and the library replaces under the same name, while it still calls Apple's.
+SYSTEM_NAMES = [b'_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF']
+
+
+def keep_system_names(obj):
+    """Rename the object's own uses of SYSTEM_NAMES, which shims/mobile/SystemGesture.c leads to SwiftUI."""
+    data = bytearray(Path(obj).read_bytes())
+    offset, count = 32, struct.unpack_from('<I', data, 16)[0]
+    for _ in range(count):
+        command, size = struct.unpack_from('<II', data, offset)
+        if command == 2:        # LC_SYMTAB
+            symbols, number, strings, length = struct.unpack_from('<4I', data, offset + 8)
+        offset += size
+    renamed = 0
+    for i in range(number):
+        name, kind = struct.unpack_from('<IB', data, symbols + 16 * i)
+        start = strings + name
+        text = bytes(data[start:data.index(0, start)])
+        if kind & 0xe == 0 and any(text in (n, n + b'QOMQ') for n in SYSTEM_NAMES):
+            data[start:start + len(text)] = text.replace(b'7SwiftUI', b'7ENCOREU', 1)
+            renamed += 1
+    if renamed != 2 * len(SYSTEM_NAMES):
+        raise ValueError(f'{renamed} uses of system names, expected {2 * len(SYSTEM_NAMES)}')
+    Path(obj).write_bytes(bytes(data))
 
 
 def resolve(shims, baseline, work, *, mobile=False):

@@ -20,6 +20,7 @@ nonisolated public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Conte
     let trigger: EncoreTrigger
     let content: (Value) -> Content
     let keyframes: (Value) -> KeyframePath
+    let repeats: Bool
 
     // Spelled out: the SDK's @State is a macro the command line tools cannot expand.
     private var _current: State<Value?>
@@ -40,12 +41,26 @@ nonisolated public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Conte
         self.trigger = EncoreTrigger(trigger)
         self.content = content
         self.keyframes = keyframes
+        repeats = false
+        _current = State(initialValue: nil)
+        _running = State(initialValue: nil)
+    }
+
+    nonisolated public init(initialValue: Value, repeating: Bool = true,
+                            @ViewBuilder content: @escaping (Value) -> Content,
+                            @KeyframesBuilder<Value> keyframes: @escaping (Value) -> KeyframePath) {
+        self.initialValue = initialValue
+        trigger = EncoreTrigger(repeating)
+        self.content = content
+        self.keyframes = keyframes
+        repeats = repeating
         _current = State(initialValue: nil)
         _running = State(initialValue: nil)
     }
 
     @MainActor public var body: some View {
         content(current ?? initialValue)
+            .onAppear { if repeats { play() } }
             .onChange(of: trigger) { _ in play() }
             .onDisappear { running?.cancel() }
     }
@@ -57,11 +72,14 @@ nonisolated public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Conte
         let duration = timeline.duration
         guard duration > 0 else { return }
         running = Task { @MainActor in
-            let start = CACurrentMediaTime()
+            var start = CACurrentMediaTime()
             while !Task.isCancelled {
                 let elapsed = CACurrentMediaTime() - start
                 current = timeline.value(time: min(elapsed, duration))
-                if elapsed >= duration { break }
+                if elapsed >= duration {
+                    guard repeats else { break }
+                    start = CACurrentMediaTime()
+                }
                 try? await Task.sleep(nanoseconds: 16_000_000)
             }
         }

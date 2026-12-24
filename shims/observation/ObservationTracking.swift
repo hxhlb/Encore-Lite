@@ -259,6 +259,12 @@ public func trackWindow<T>(_ build: () -> T, _ changed: @escaping @Sendable () -
   withObservationTracking(build, onChange: changed)
 }
 
+// For updateUIView and updateUIViewController: `changed` makes the callback, and runs only if the update read a model.
+@_silgen_name("encoreTrackUpdate")
+public func trackUpdate(_ update: () -> Void, _ changed: () -> @Sendable () -> Void) {
+  withObservationTracking(update, onChange: changed())
+}
+
 // A scene may render again before any of its dependencies changes. Let
 // the host retire the previous subscription even if no event ever fires.
 @_silgen_name("encoreObserveWindow")

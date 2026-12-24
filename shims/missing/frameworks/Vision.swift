@@ -218,3 +218,12 @@ public struct RecognizeTextRequest: ImageProcessingRequest {
         hasher.combine(regionOfInterest)
     }
 }
+
+public enum CoordinateOrigin: Hashable, Sendable { case upperLeft, lowerLeft }
+extension NormalizedRect {
+    public func toImageCoordinates(_ imageSize: CGSize, origin: CoordinateOrigin = .lowerLeft) -> CGRect {
+        let r = cgRect
+        return CGRect(x: r.minX * imageSize.width, y: (origin == .lowerLeft ? r.minY : 1 - r.maxY) * imageSize.height,
+                      width: r.width * imageSize.width, height: r.height * imageSize.height)
+    }
+}

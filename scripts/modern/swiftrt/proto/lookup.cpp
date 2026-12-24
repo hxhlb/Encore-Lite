@@ -12,6 +12,7 @@
 // code are ports of swift-6.4.2 stdlib/public/runtime/MetadataLookup.cpp and ProtocolConformance.cpp that
 // construct metadata through public runtime entry points (packs.cpp makes swift_getGenericMetadata pack-aware).
 // build_proto.py links this with a private copy of the demangler and keeps only encore_resolve_type_name global.
+#include "../../../../shims/common/ElleKit.h"
 #include "Private.h"   // MetadataPackOrValue, TypeReferenceOwnership
 #include "swift/ABI/Metadata.h"
 #include "swift/Demangling/Demangler.h"
@@ -34,6 +35,8 @@
 using namespace swift;
 using namespace swift::Demangle;
 
+struct TypeNameParts { const char *text; uintptr_t length; };
+extern "C" SWIFT_CC(swift) TypeNameParts swift_getTypeName(const Metadata *, bool qualified);
 extern "C" SWIFT_CC(swift) const Metadata *swift_getTypeByMangledNameInContext(const char *, size_t, const void *,
                                                                                const void *const *);
 extern "C" SWIFT_CC(swift) MetadataResponse swift_getOpaqueTypeMetadata(MetadataRequest, const void *const *,
@@ -422,7 +425,12 @@ public:
       } else {
         if (!type.isMetadata()) return TypeLookupError("requirement on a pack");
         auto table = swift_conformsToProtocol(type.getMetadata(), protocol);
-        if (!table) return TypeLookupError("missing required conformance");
+        if (!table) {
+          TypeNameParts name = swift_getTypeName(type.getMetadata(), true);
+          os_log_error(OS_LOG_DEFAULT, "encore: %{public}.*s does not conform to %{public}s", (int)name.length, name.text,
+                       protocol->Name.get());
+          return TypeLookupError("missing required conformance");
+        }
         keys.push_back(table);
       }
     }
@@ -778,8 +786,7 @@ const WitnessTable *conformsToProtocol(const Metadata *type, const void *protoco
 __attribute__((constructor)) void installConformanceHook() {
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   void *target = core ? dlsym(core, "swift_conformsToProtocol") : nullptr;
-  void *ellekit = dlopen("/usr/lib/libellekit.dylib", RTLD_LAZY);
-  auto hook = ellekit ? (void (*)(void *, void *, void **))dlsym(ellekit, "MSHookFunction") : nullptr;
+  auto hook = encoreHookFunction();
   if (target && hook) hook(target, (void *)conformsToProtocol, (void **)&originalConformsToProtocol);
 }
 
@@ -822,8 +829,10 @@ encore_resolve_type_name(size_t request, const char *name, size_t len, const voi
   }
   if (type.isError() || !type.getType() || !type.getType().isMetadata()) {
     char *reason = type.isError() ? type.getError()->copyErrorString() : nullptr;
-    os_log_error(OS_LOG_DEFAULT, "encore: cannot resolve type name (len %zu): %{public}s", len,
-                 reason ? reason : "no type");
+    Dl_info image = {};
+    const char *file = dladdr(name, &image) && image.dli_fname ? strrchr(image.dli_fname, '/') : nullptr;
+    os_log_error(OS_LOG_DEFAULT, "encore: cannot resolve type name %{public}s+0x%lx (len %zu): %{public}s", file ? file + 1 : "?",
+                 (unsigned long)(name - (const char *)image.dli_fbase), len, reason ? reason : "no type");
     if (reason) type.getError()->freeErrorString(reason);
     return 0;   // the system runtime reports it its usual way
   }

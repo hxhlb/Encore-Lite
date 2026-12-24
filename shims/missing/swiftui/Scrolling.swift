@@ -7,6 +7,8 @@ import UIKit
 public struct ScrollPosition: Equatable, @unchecked Sendable {
     var edgeValue: Edge?
     var pointValue: CGPoint?
+    var yValue: CGFloat?
+    var identifier: (any Hashable & Sendable)?      // recorded, not scrolled to: UIKit does not know the views' identities
     var request: UInt
 
     public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self, edge: Edge) {
@@ -15,13 +17,30 @@ public struct ScrollPosition: Equatable, @unchecked Sendable {
         request = 0
     }
 
+    public init<ID: Hashable & Sendable>(idType: ID.Type = Never.self) { request = 0 }
+
+    public var viewID: (any Hashable & Sendable)? { identifier }
+    public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { identifier as? T }
+    public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) {
+        self = Self(request: request &+ 1)
+        identifier = id
+    }
+    public mutating func scrollTo(point: CGPoint) {
+        self = Self(request: request &+ 1)
+        pointValue = point
+    }
+    public mutating func scrollTo(y: CGFloat) {
+        self = Self(request: request &+ 1)
+        yValue = y
+    }
+    private init(request: UInt) { self.request = request }
+
     public var edge: Edge? { edgeValue }
     public var point: CGPoint? { pointValue }
 
     public mutating func scrollTo(edge: Edge) {
+        self = Self(request: request &+ 1)
         edgeValue = edge
-        pointValue = nil
-        request &+= 1
     }
 
     public static func == (lhs: ScrollPosition, rhs: ScrollPosition) -> Bool {
@@ -111,6 +130,8 @@ private final class EncorePositionView: UIView {
         let rtl = scroll.effectiveUserInterfaceLayoutDirection == .rightToLeft
         if let point = position.pointValue {
             offset = CGPoint(x: min(max(point.x, low.x), high.x), y: min(max(point.y, low.y), high.y))
+        } else if let y = position.yValue {
+            offset.y = min(max(y, low.y), high.y)
         } else if let edge = position.edgeValue {
             switch edge {
             case .top: offset.y = low.y

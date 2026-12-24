@@ -24,11 +24,22 @@ extern const char expandedSectionCreate __asm__(EXPANDED_SECTION SECTION_CREATE)
 #ifdef ENCORE_MODERN
 // Apps on iOS 27 SwiftUI (EncoreModern) get the real Section; nothing to swap.
 static uintptr_t expandedSection(const char *name, uintptr_t old) { (void)name; (void)old; return 0; }
+static uintptr_t legacySection(const char *name) { (void)name; return 0; }
 #else
 static uintptr_t expandedSection(const char *name, uintptr_t old) {
     if (!old && !strcmp(name, LEGACY_SECTION SECTION_CREATE)) return (uintptr_t)&expandedSectionCreate;
 #define SECTION_MATCH(key, suffix) \
     if (old == (uintptr_t)&legacy##key && !strcmp(name, LEGACY_SECTION suffix)) return (uintptr_t)&expanded##key;
+    SECTION_MATCH(SectionType, "Ma")
+    SECTION_MATCH(SectionName, "Mn")
+    SECTION_MATCH(SectionView, SECTION_VIEW)
+    SECTION_MATCH(SectionHeader, SECTION_HEADER)
+#undef SECTION_MATCH
+    return 0;
+}
+// What SwiftUI provides for one of those names.
+__attribute__((unused)) static uintptr_t legacySection(const char *name) {
+#define SECTION_MATCH(key, suffix) if (!strcmp(name, LEGACY_SECTION suffix)) return (uintptr_t)&legacy##key;
     SECTION_MATCH(SectionType, "Ma")
     SECTION_MATCH(SectionName, "Mn")
     SECTION_MATCH(SectionView, SECTION_VIEW)

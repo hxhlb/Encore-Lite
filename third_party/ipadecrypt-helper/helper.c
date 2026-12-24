@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <mach-o/loader.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -105,6 +106,50 @@ static int emit_machos_recursive(const char *root, const char *rel) {
     return 0;
 }
 
+// Mach-Os of the main bundle that are still encrypted in the copy. Extensions run on their own and the Watch app
+// cannot be decrypted on a phone, so neither counts.
+static int is_encrypted(const char *path) {
+    struct mach_header_64 h;
+    int fd = open(path, O_RDONLY), found = 0;
+    if (fd < 0) return 0;
+    if (pread(fd, &h, sizeof(h), 0) == (ssize_t)sizeof(h) && h.magic == MH_MAGIC_64 && h.sizeofcmds < (16u << 20)) {
+        char *commands = malloc(h.sizeofcmds ? h.sizeofcmds : 1);
+        if (commands && pread(fd, commands, h.sizeofcmds, sizeof(h)) == (ssize_t)h.sizeofcmds) {
+            uint32_t at = 0;
+            for (uint32_t i = 0; i < h.ncmds && at + sizeof(struct load_command) <= h.sizeofcmds; i++) {
+                const struct load_command *lc = (const void *)(commands + at);
+                if (lc->cmdsize < sizeof(*lc) || at + lc->cmdsize > h.sizeofcmds) break;
+                if (lc->cmd == LC_ENCRYPTION_INFO_64 && lc->cmdsize >= sizeof(struct encryption_info_command_64))
+                    found = ((const struct encryption_info_command_64 *)lc)->cryptid != 0;
+                at += lc->cmdsize;
+            }
+        }
+        free(commands);
+    }
+    close(fd);
+    return found;
+}
+
+static int count_encrypted(const char *dir, int top) {
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        if (top && (strcmp(e->d_name, "PlugIns") == 0 || strcmp(e->d_name, "Extensions") == 0 ||
+                    strcmp(e->d_name, "Watch") == 0)) continue;
+        char child[4096];
+        snprintf(child, sizeof(child), "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (lstat(child, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) n += count_encrypted(child, 0);
+        else if (S_ISREG(st.st_mode)) n += is_encrypted(child);
+    }
+    closedir(d);
+    return n;
+}
+
 static int run_decrypt(const decrypt_args_t *a) {
     // Resolve bundle basename for the staging Payload/ layout.
     char src_copy[4096];
@@ -145,7 +190,20 @@ static int run_decrypt(const decrypt_args_t *a) {
     }
 
     if (a->bundle_id && a->bundle_id[0]) {
-        decrypt_bundle(a->bundle_src, bundle_dst, a->bundle_id);
+        // A framework's dlopen in the target fails now and then, a different one each time. What is decrypted stays, and
+        // another launch does the rest. Stop after two launches in a row that add nothing.
+        int left = count_encrypted(bundle_dst, 1), idle = 0;
+        for (int launch = 1; launch <= 8 && idle < 2; launch++) {
+            decrypt_bundle(a->bundle_src, bundle_dst, a->bundle_id);
+            int now = count_encrypted(bundle_dst, 1);
+            attrs_t at; attrs_init(&at);
+            attrs_int(&at, "launch", launch);
+            attrs_int(&at, "left", now);
+            emit(LOG_INFO, "bundle.left", &at, "launch %d: %d still encrypted", launch, now);
+            if (!now) break;
+            idle = now < left ? 0 : idle + 1;
+            left = now;
+        }
     }
     if (!a->skip_appex) {
         decrypt_appexes(a->bundle_src, bundle_dst);

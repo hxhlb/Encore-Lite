@@ -248,7 +248,7 @@ static const uint64_t toggleTrait = 0x0020000000000000ULL;
 static void supplyConstants(int fd, const struct mach_header_64 *mh, intptr_t slide,
                              const struct section_64 *section,
                              const struct dyld_chained_starts_in_segment *seg,
-                             size_t available, const uintptr_t *values, uint32_t count) {
+                             size_t available, const uintptr_t *values, const uintptr_t *replaced, uint32_t count) {
     if (!section || !section->size || section->size > 32*1024*1024 ||
         seg->size > available || seg->size < offsetof(struct dyld_chained_starts_in_segment, page_start)
             + seg->page_count * sizeof(uint16_t) ||
@@ -278,8 +278,8 @@ static void supplyConstants(int fd, const struct mach_header_64 *mh, intptr_t sl
             uintptr_t slot = addr + pos;
             if (ref.bind && !ref.addend && !ref.reserved && ref.ordinal < count && values[ref.ordinal] &&
                 !(slot & 7) && slot >= start && slot + 8 <= start + section->size) {
-                uintptr_t empty = 0;
-                __atomic_compare_exchange_n((uintptr_t *)slot, &empty, values[ref.ordinal],
+                uintptr_t old = replaced ? replaced[ref.ordinal] : 0;       // 0: only an empty slot is filled
+                __atomic_compare_exchange_n((uintptr_t *)slot, &old, values[ref.ordinal],
                                             false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
             }
             if (!ref.next) break;
@@ -362,8 +362,24 @@ static void supplyAvailability(const struct mach_header_64 *mh, const char *path
             }
         }
         if (values) {
-            supplyConstants(fd, mh, slide, l.constants, seg, remaining - off, values, h->imports_count);
+            supplyConstants(fd, mh, slide, l.constants, seg, remaining - off, values, NULL, h->imports_count);
             free(values);
+        }
+        // Claude refers to types through a table of its own in __const. It has to name the same Section as the GOT, or
+        // the size the compiler expects does not match and the app stops.
+        if (usesExpansion && l.constants && l.swiftUI) {
+            uintptr_t *newer = calloc(h->imports_count, sizeof(*newer)), *older = calloc(h->imports_count, sizeof(*older));
+            bool any = false;
+            for (size_t j = 0; newer && older && j < h->imports_count; ++j) {
+                if (imports[j].lib_ordinal != l.swiftUI || imports[j].name_offset >= nbytes) continue;
+                const char *name = names + imports[j].name_offset;
+                if (!memchr(name, 0, nbytes - imports[j].name_offset) || !(older[j] = legacySection(name))) continue;
+                newer[j] = expandedSection(name, older[j]);
+                any = true;
+            }
+            if (any) supplyConstants(fd, mh, slide, l.constants, seg, remaining - off, newer, older, h->imports_count);
+            free(newer);
+            free(older);
         }
         uintptr_t *bridge = NULL;
         for (size_t i = 0; i < bytes / 8; ++i) {

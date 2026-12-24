@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <mach/arm/thread_status.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -364,7 +365,20 @@ static int dyld_pac_strip_or_skip(task_t task,
     return 0;
 }
 
-void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms) {
+// Images dyld has announced so far, or 0.
+static uint32_t image_count(task_t task) {
+    struct task_dyld_info tdi;
+    mach_msg_type_number_t cnt = TASK_DYLD_INFO_COUNT;
+    if (task_info(task, TASK_DYLD_INFO, (task_info_t)&tdi, &cnt) != KERN_SUCCESS) return 0;
+    struct dyld_all_image_infos aii;
+    mach_vm_size_t n = 0;
+    if (mach_vm_read_overwrite(task, tdi.all_image_info_addr, offsetof(struct dyld_all_image_infos, notification),
+            (mach_vm_address_t)(uintptr_t)&aii, &n) != KERN_SUCCESS) return 0;
+    return aii.infoArray ? aii.infoArrayCount : 0;
+}
+
+void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms,
+                           void (*mapped)(void *context), void *context) {
     exc_clear_pending();
     {
         attrs_t a; attrs_init(&a);
@@ -376,6 +390,7 @@ void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms) {
     struct { mach_msg_header_t hdr; char body[2048]; } msg;
     int waited = 0;
     int trapped = 0;
+    uint32_t seen = 1;      // the program itself
     int exc = 0, sig = 0;
     int64_t c0 = 0, c1 = 0;
 
@@ -383,7 +398,7 @@ void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms) {
         memset(&msg, 0, sizeof(msg));
         mach_msg_return_t mr = mach_msg(&msg.hdr,
             MACH_RCV_MSG | MACH_RCV_TIMEOUT,
-            0, sizeof(msg), exc_port, 200, MACH_PORT_NULL);
+            0, sizeof(msg), exc_port, 5, MACH_PORT_NULL);
         if (mr == MACH_MSG_SUCCESS) {
             trapped = 1;
             exc_decode(&msg, msg.hdr.msgh_size, &exc, &c0, &c1, &sig, NULL);
@@ -394,7 +409,15 @@ void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms) {
             exc_release_msg_ports(&msg, msg.hdr.msgh_size);
             break;
         }
-        waited += 200;
+        waited += 5;
+        // The target runs its own code from here on and may quit at any moment, taking the decrypted pages along.
+        // So look at new images right when dyld announces them, not only at the end.
+        uint32_t now = image_count(task);
+        if (now > seen && task_suspend(task) == KERN_SUCCESS) {
+            seen = now;
+            if (mapped) mapped(context);
+            task_resume(task);
+        }
     }
 
     if (trapped) {
@@ -453,7 +476,34 @@ void spawn_run_and_suspend(task_t task, mach_port_t exc_port, int ms) {
         // Leave brk unreplied so kernel keeps the thread paused with
         // full task memory mapped for vm_read.
     } else {
-        emit(LOG_DEBUG, "dyld.settled", NULL, NULL);
+        // Say what the target is doing: "settled" with no threads means that it is gone.
+        struct mach_task_basic_info bi = {0};
+        mach_msg_type_number_t bc = MACH_TASK_BASIC_INFO_COUNT, count = 0;
+        task_info(task, MACH_TASK_BASIC_INFO, (task_info_t)&bi, &bc);
+        thread_act_array_t threads = NULL;
+        arm_thread_state64_t ts = {0};
+        struct thread_basic_info tb = {0};
+        if (task_threads(task, &threads, &count) == KERN_SUCCESS && count) {
+            mach_msg_type_number_t n = ARM_THREAD_STATE64_COUNT, m = THREAD_BASIC_INFO_COUNT;
+            thread_get_state(threads[0], ARM_THREAD_STATE64, (thread_state_t)&ts, &n);
+            thread_info(threads[0], THREAD_BASIC_INFO, (thread_info_t)&tb, &m);
+            for (mach_msg_type_number_t i = 0; i < count; i++) mach_port_deallocate(mach_task_self(), threads[i]);
+            vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof(*threads));
+        }
+        uint32_t images = 0;
+        char *paths = NULL;
+        struct dyld_image_info *list = target_list_images(task, &images, &paths);
+        free(paths); free(list);
+        attrs_t a; attrs_init(&a);
+        attrs_int(&a, "suspend_count", bi.suspend_count);
+        attrs_int(&a, "threads", (int)count);
+        attrs_int(&a, "run_state", tb.run_state);
+        attrs_int(&a, "thread_suspend", tb.suspend_count);
+        attrs_int(&a, "cpu_us", tb.user_time.seconds * 1000000 + tb.user_time.microseconds);
+        attrs_hex(&a, "pc", (unsigned long long)ts.__pc);
+        attrs_hex(&a, "lr", (unsigned long long)ts.__lr);
+        attrs_int(&a, "images", (int)images);
+        emit(LOG_DEBUG, "dyld.settled", &a, NULL);
     }
     task_suspend(task);
 }

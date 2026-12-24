@@ -3,8 +3,8 @@
 
   repo.py [package.deb ...]     default: every package in build/tweak
 
-ElleKit and AppSync Unified, which Encore Lite depends on, are added as their authors published them: ElleKit with its license
-(BSD), AppSync Unified with its source (GPLv3).
+ElleKit, which Encore Lite depends on, is added as its author published it, with its license (BSD). AppSync Unified is not:
+other repositories carry it under other package names, and a second copy fails to install over the first.
 
 Copy it with the package first and Release last, so that a phone reading it meanwhile sees matching files.
 """
@@ -25,7 +25,6 @@ URL = 'https://repo.px86.dev'
 # Sileo refuses a source that does not name the phone's own architecture, even if it has nothing for it.
 ARCHITECTURES = 'iphoneos-arm iphoneos-arm64 iphoneos-arm64e'
 APPSYNC = 'https://github.com/akemin-dayo/AppSync'
-APPSYNC_COMMIT = '235aca6cddfbdc9fa87fcb5b2aec2df37ed6d65a'
 ELLEKIT = 'https://github.com/tealbathingsuit/ellekit'
 OFFICIAL = {        # published name: (address, SHA-256)
     'debs/ellekit_1.2_iphoneos-arm.deb': (
@@ -35,14 +34,6 @@ OFFICIAL = {        # published name: (address, SHA-256)
     'source/ellekit-LICENSE.txt': (
         'https://raw.githubusercontent.com/tealbathingsuit/ellekit/24033cc3cfa78cfd64908fc9f4b63f1880adeb93/LICENSE',
         'ac3842df55783a43c093806730c480cecdd3c011dfb7fd001ec1ed5258fb0c08'),
-    'debs/ai.akemi.appsyncunified_116.0_iphoneos-arm.deb': (
-        '%s/releases/download/116.0/ai.akemi.appsyncunified_116.0_iphoneos-arm.akemi-git-%s.deb' % (APPSYNC, APPSYNC_COMMIT),
-        '0036f28fcbdb165d4f58968a237ca9fe7b6ed33fea25b9a5eb1fc141f6bf5a09'),
-    'debs/ai.akemi.appsyncunified_116.0_iphoneos-arm64.deb': (
-        '%s/releases/download/116.0/ai.akemi.appsyncunified_116.0_iphoneos-arm64.akemi-git-%s.deb' % (APPSYNC, APPSYNC_COMMIT),
-        '2bdaac72a6d1b006309b7dd28f51b1e3d351d3d8758fc9f08ca670f1d71eb382'),
-    'source/AppSync-116.0.tar.gz': (
-        '%s/archive/%s.tar.gz' % (APPSYNC, APPSYNC_COMMIT), 'f816f6e63dc2f8852855f4bce3e047487a2876f92484ae1fc90caf9dd6eea1e7'),
 }
 PAGE = '''<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -57,15 +48,13 @@ code{font-size:15px}li{margin:6px 0}</style>
 <p>Runs App Store apps that need iOS 17 or 18 on iOS 16.</p>
 <ul><li>For iOS 16 on an A11 or older, on a rootful or rootless jailbreak. Rootless support is new and has been tested
 on one phone.</li>
-<li>Sileo also installs ElleKit and AppSync Unified, which it needs.</li>
+<li>It needs <a href="%s">AppSync Unified</a>, from any repository. If Sileo says that it is missing, install that first.</li>
+<li>Sileo also installs ElleKit, which it needs.</li>
 <li>After installing it, get apps from the App Store as usual. Each one is adapted on the phone, which takes about a minute.</li>
 <li>Not every app works.</li></ul>
 <h2>ElleKit</h2>
 <p>By Évelyne Bélanger, under the BSD 3-Clause license. This is the official release, unmodified:
-<a href="%s">project</a>, <a href="source/ellekit-LICENSE.txt">license</a>.</p>
-<h2>AppSync Unified</h2>
-<p>By Karen/あけみ and Linus Yang, licensed under GPLv3. This is the official release, unmodified:
-<a href="%s">project</a>, <a href="source/AppSync-116.0.tar.gz">source code</a>.</p></html>
+<a href="%s">project</a>, <a href="source/ellekit-LICENSE.txt">license</a>.</p></html>
 '''
 
 
@@ -115,7 +104,7 @@ def main():
               'Description: px86 repo\nDate: %s\n' % (ARCHITECTURES, formatdate(usegmt=True))
     for title, kind in (('MD5Sum', 'md5'), ('SHA256', 'sha256')):
         release += '%s:\n' % title + ''.join(' %s %d %s\n' % (hashlib.new(kind, d).hexdigest(), len(d), n) for n, d in files.items())
-    files.update(Release=release.encode(), **{'index.html': (PAGE % (URL, URL, version, ELLEKIT, APPSYNC)).encode()})
+    files.update(Release=release.encode(), **{'index.html': (PAGE % (URL, URL, version, APPSYNC, ELLEKIT)).encode()})
     for name, data in files.items():
         (OUT / name).write_bytes(data)
     print('%s: %d packages' % (OUT, len(entries)))

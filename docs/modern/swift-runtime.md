@@ -426,6 +426,10 @@ Found on the device (SwiftUI 27 `SceneBridge` stores a `Predicate<String>?`; `Fo
 * `swift_cvw_allocateGenericValueMetadataWithLayoutString` must allocate the 5.9+ metadata header (layout
   string + value witnesses). Forwarding to iOS 16's `swift_allocateGenericValueMetadata` (VWT-only header)
   made `setLayoutString` write the word *before* the allocation. packs.cpp now allocates with the 6.4.2 header.
+* Classes: iOS 16 looks for a class's method tables right after its generic parameters, where newer compilers put the
+  pack shapes. packs.cpp locates the tables, clears the flags that announce them and installs the methods itself. The
+  superclass of such a class can only be named with a pack (`QueryPackCursor<each V>: QueryCursor<(repeat (each V).QueryOutput)>`
+  in Claude's database), so `EncoreApps16` links lookup.cpp too (`shims/missing/frameworks/AppIntentsLookup.c`).
 * `swift_initRawStructMetadata` / `swift_initRawStructMetadata2` (`@_rawLayout`: `Mutex`, `Atomic`) are in
   shims/modern/runtime/RawLayout.c.
 

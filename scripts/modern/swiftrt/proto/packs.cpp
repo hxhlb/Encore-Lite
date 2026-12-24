@@ -19,6 +19,7 @@
 // swift_cvw_allocateGenericValueMetadataWithLayoutString, which must allocate the Swift 5.9+ metadata header
 // (layout string + value witnesses): iOS 16's swift_allocateGenericValueMetadata has no layout-string slot, so
 // the layout string stored by swift_cvw_initStructMetadataWithLayoutString would land before the allocation.
+#include "../../../../shims/common/ElleKit.h"
 #include "swift/ABI/Metadata.h"
 #include "swift/Runtime/Metadata.h"
 #include <dlfcn.h>
@@ -167,14 +168,18 @@ const TypeGenericContextDescriptorHeader &typeHeader(const TypeContextDescriptor
   return description->getFullGenericContextHeader();
 }
 
-// Make `pattern` report trailing flags. The pattern is read-only image memory, often on a __TEXT page that also
-// holds code, so the page must never lose execute permission (other threads, or this one later, run on it): patch a
-// private copy, give it the original protection, and remap it over the page in one step.
-void enableTrailingFlags(const GenericMetadataPattern *pattern) {
-  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-  auto *flags = const_cast<GenericMetadataPatternFlags *>(&pattern->PatternFlags);
-  pthread_mutex_lock(&lock);
-  if (!flags->hasTrailingFlags()) {
+pthread_mutex_t pageLock = PTHREAD_MUTEX_INITIALIZER;
+
+// Change the flags word of a descriptor or pattern, once: `change` returns false if there is nothing to do. It is
+// read-only image memory, often on a __TEXT page that also holds code, so the page must never lose execute permission
+// (other threads, or this one later, run on it): patch a private copy, give it the original protection, and remap it
+// over the page in one step.
+template <typename Flags, typename Change>
+void changeFlags(const Flags *flags, Change change) {
+  static_assert(sizeof(Flags) == 4, "one word");
+  pthread_mutex_lock(&pageLock);
+  Flags changed = *flags;
+  if (change(changed)) {
     vm_address_t page = (vm_address_t)flags & ~(vm_address_t)(vm_page_size - 1), copy = 0, region = page;
     vm_size_t regionSize = 0;
     vm_region_basic_info_data_64_t info;
@@ -186,7 +191,7 @@ void enableTrailingFlags(const GenericMetadataPattern *pattern) {
         vm_allocate(mach_task_self(), &copy, vm_page_size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS)
       __builtin_trap();
     memcpy((void *)copy, (const void *)page, vm_page_size);
-    reinterpret_cast<GenericMetadataPatternFlags *>(copy + ((vm_address_t)flags - page))->setHasTrailingFlags(true);
+    memcpy((void *)(copy + ((vm_address_t)flags - page)), &changed, sizeof changed);
     vm_address_t target = page;
     if (vm_protect(mach_task_self(), copy, vm_page_size, false, info.protection) != KERN_SUCCESS ||
         vm_remap(mach_task_self(), &target, vm_page_size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), copy,
@@ -194,7 +199,77 @@ void enableTrailingFlags(const GenericMetadataPattern *pattern) {
       __builtin_trap();
     vm_deallocate(mach_task_self(), copy, vm_page_size);
   }
+  pthread_mutex_unlock(&pageLock);
+}
+
+void enableTrailingFlags(const GenericMetadataPattern *pattern) {
+  changeFlags(&pattern->PatternFlags, [](GenericMetadataPatternFlags &flags) {
+    if (flags.hasTrailingFlags()) return false;
+    flags.setHasTrailingFlags(true);
+    return true;
+  });
+}
+
+// A class descriptor's method tables follow its generic parameters. iOS 16 does not know the pack shapes that come in
+// between and would read them as the tables ("resilient vtable contains out-of-bounds method descriptor"). So the
+// tables are located here, the flags that announce them are cleared, and installMethods does the runtime's part.
+struct MethodTables {
+  MethodTables *next;
+  const ClassDescriptor *description;
+  const ClassDescriptor::VTableDescriptorHeader *vtable;
+  llvm::ArrayRef<MethodDescriptor> methods;
+  llvm::ArrayRef<TargetMethodOverrideDescriptor<InProcess>> overrides;
+};
+
+const MethodTables *takeMethodTables(const ClassDescriptor *description) {
+  static MethodTables *all;
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&lock);
+  MethodTables *tables = all;
+  while (tables && tables->description != description) tables = tables->next;
+  if (!tables) {
+    tables = (MethodTables *)encoreAllocMetadata(sizeof(MethodTables), alignof(MethodTables));
+    tables->description = description;
+    tables->vtable = description->getVTableDescriptor();
+    tables->methods = description->getMethodDescriptors();
+    tables->overrides = description->getMethodOverrideDescriptors();
+    tables->next = all;
+    all = tables;
+    changeFlags(&description->Flags, [](ContextDescriptorFlags &flags) {
+      uint16_t kindSpecific = flags.getKindSpecificFlags();
+      TypeContextDescriptorFlags typeFlags(kindSpecific);
+      typeFlags.class_setHasVTable(false);
+      typeFlags.class_setHasOverrideTable(false);
+      if (typeFlags.getOpaqueValue() == kindSpecific) return false;
+      flags = flags.withKindSpecificFlags(typeFlags.getOpaqueValue());
+      return true;
+    });
+  }
   pthread_mutex_unlock(&lock);
+  return tables;
+}
+
+// initClassVTable (Metadata.cpp, swift-6.4.2), without default overrides, which no such class has had so far.
+void installMethods(ClassMetadata *metadata, const MethodTables *tables) {
+  auto *words = reinterpret_cast<void **>(metadata);
+  if (tables->vtable) {
+    auto offset = tables->vtable->getVTableOffset(tables->description);
+    for (size_t i = 0; i < tables->methods.size(); i++) words[offset + i] = tables->methods[i].getImpl();
+  }
+  for (auto &entry : tables->overrides) {
+    auto *base = cast_or_null<ClassDescriptor>(entry.Class.get());
+    const MethodDescriptor *method = entry.Method.get();
+    if (!base || !method) continue;                     // weakly linked and not there
+    auto *vtable = base->getVTableDescriptor();
+    auto methods = base->getMethodDescriptors();
+    if (needsOwnInstantiation(base)) {
+      auto *own = takeMethodTables(base);
+      vtable = own->vtable;
+      methods = own->methods;
+    }
+    if (!vtable || method < methods.begin() || method >= methods.end()) __builtin_trap();
+    words[vtable->getVTableOffset(base) + (method - methods.data())] = entry.getImpl();
+  }
 }
 
 size_t trailingFlagsWord(const Metadata *metadata) {
@@ -232,6 +307,38 @@ Metadata *markCanonical(Metadata *metadata, const TypeContextDescriptor *descrip
   return moved;
 }
 
+// The flags of a generic context (type packs 1, values 4) are in the field that iOS 16 knows as the number of extra
+// arguments. When it allocates such a type it therefore copies that many words too many from behind the key arguments.
+size_t extraArgumentsOnIOS16(const TypeContextDescriptor *description) {
+  static_assert(sizeof(GenericContextDescriptorFlags) == 2, "a former count");
+  uint16_t count;
+  memcpy(&count, &description->getGenericContext()->getGenericContextHeader().Flags, sizeof count);
+  return count;
+}
+
+// In a class without fields and methods of its own these words are the start of the Objective-C metaclass, whose isa
+// was lost that way (Claude's QueryPackCursor crashed in objc_readClassPair). Write back what belongs there.
+void restoreAfterArguments(ClassMetadata *metadata, const TypeContextDescriptor *description,
+                           const GenericMetadataPattern *anyPattern) {
+  auto *pattern = static_cast<const GenericClassMetadataPattern *>(anyPattern);
+  auto *words = reinterpret_cast<uintptr_t *>(metadata);
+  size_t first = description->getGenericArgumentOffset() +
+                 description->getGenericContext()->getGenericContextHeader().NumKeyArguments;
+  size_t members = (metadata->getClassSize() - metadata->getClassAddressPoint()) / sizeof(void *);
+  for (size_t i = first; i < first + extraArgumentsOnIOS16(description); i++) {
+    uintptr_t value = 0;                                // a field offset or method: filled in later, expected to be zero
+    if (i >= members && pattern->hasExtraDataPattern()) {
+      auto *extra = pattern->getExtraDataPattern();
+      size_t at = i - members;
+      if (at == size_t(pattern->MetaclassObjectOffset) + 4)       // the metaclass's data: not in the pattern
+        value = reinterpret_cast<uintptr_t>(words + members + pattern->MetaclassRODataOffset);
+      else if (at >= extra->OffsetInWords && at < size_t(extra->OffsetInWords) + extra->SizeInWords)
+        value = reinterpret_cast<const uintptr_t *>(extra->Pattern.get())[at - extra->OffsetInWords];
+    }
+    words[i] = value;
+  }
+}
+
 MetadataResponse instantiate(MetadataRequest request, const void *const *arguments,
                              const TypeContextDescriptor *description) {
   const auto &header = typeHeader(description);
@@ -256,7 +363,8 @@ MetadataResponse instantiate(MetadataRequest request, const void *const *argumen
     while (!e->complete) sched_yield();    // another thread is building it
     return MetadataResponse{e->metadata, MetadataState::Complete};
   }
-  auto *e = (Entry *)encoreAllocMetadata(sizeof(Entry) + numKeys * sizeof(void *), alignof(void *));
+  auto *e = (Entry *)encoreAllocMetadata(
+      sizeof(Entry) + (numKeys + extraArgumentsOnIOS16(description)) * sizeof(void *), alignof(void *));
   e->description = description;
   e->hash = h;
   e->numKeys = numKeys;
@@ -269,7 +377,10 @@ MetadataResponse instantiate(MetadataRequest request, const void *const *argumen
   auto *pattern = header.DefaultInstantiationPattern.get();
   auto instantiateFn = reinterpret_cast<InstantiateFn>(pattern->InstantiationFunction.get());
   Metadata *metadata = instantiateFn(description, e->key, pattern);
+  if (auto *cls = dyn_cast<ClassMetadata>(metadata)) restoreAfterArguments(cls, description, pattern);
   metadata = markCanonical(metadata, description, pattern);
+  auto *classDescription = dyn_cast<ClassDescriptor>(description);
+  const MethodTables *tables = classDescription ? takeMethodTables(classDescription) : nullptr;
   e->metadata = metadata;
 
   if (pattern->CompletionFunction) {
@@ -283,6 +394,7 @@ MetadataResponse instantiate(MetadataRequest request, const void *const *argumen
       swift_checkMetadataState(MetadataRequest(dependency.Requirement, /*non-blocking*/ false), dependency.Value);
     }
   }
+  if (tables) installMethods(static_cast<ClassMetadata *>(metadata), tables);   // the parent's methods are in place now
   __atomic_store_n(&e->complete, 1, __ATOMIC_RELEASE);
   return MetadataResponse{metadata, MetadataState::Complete};
 }
@@ -310,8 +422,7 @@ void *followTailBranches(void *fn) {
 __attribute__((constructor)) void installGenericMetadataHook() {
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   void *target = core ? followTailBranches(dlsym(core, "swift_getGenericMetadata")) : nullptr;
-  void *ellekit = dlopen("/usr/lib/libellekit.dylib", RTLD_LAZY);
-  auto hook = ellekit ? (void (*)(void *, void *, void **))dlsym(ellekit, "MSHookFunction") : nullptr;
+  auto hook = encoreHookFunction();
   if (target && hook)
     hook(target, (void *)hookedGetGenericMetadata, (void **)&originalGetGenericMetadata);
 }

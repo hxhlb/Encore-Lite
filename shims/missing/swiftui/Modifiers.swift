@@ -38,6 +38,7 @@ extension View {
 public struct SearchPresentationToolbarBehavior {
     let avoidsHiding: Bool
     public static var avoidHidingContent: SearchPresentationToolbarBehavior { Self(avoidsHiding: true) }
+    public static var automatic: SearchPresentationToolbarBehavior { Self(avoidsHiding: false) }
 }
 
 // MARK: - Toolbar

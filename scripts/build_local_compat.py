@@ -78,6 +78,8 @@ def compile_all(work, *, mobile=False, diagnostics=()):
     else:
         package(BUNDLE, work / 'glyphs.c')
     run(['clang', *desktop, '-O2', '-c', 'glyphs.c', '-o', 'glyphs.o'])
+    if mobile:
+        compat_symbols.keep_system_names(work / 'views.o')
     compat_symbols.resolve(SHIMS, BASE, work, mobile=mobile)
     if mobile:
         with (work / 'aliases.s').open('a') as aliases:
@@ -169,8 +171,14 @@ def compile_all(work, *, mobile=False, diagnostics=()):
         objects.extend(diagnostics)
         if mobile:
             import build_missing
+            missing = build_missing.compile_objects(work)
+            # The local baseline has empty stand-ins for part of the keyframe and phase animators and of UIKit gestures. Mixed
+            # with the real ones from shims/missing they do not conform to each other's protocols, and the first use ends the app.
+            real = {n for o in missing if o.suffix == '.o' for n in build_missing.defined(o)
+                    if re.search('[kK]eyframe|[pP]haseAnimator|22PlaceholderContentView|GestureRecognizerRepresentable|23UIGestureRecognizerType', n)}
+            objects = build_missing.hide(objects, real, work)
             taken = set().union(*(build_missing.defined(o) for o in objects if str(o).endswith('.o')))
-            objects.extend(build_missing.without_duplicates(build_missing.compile_objects(work), taken, work))
+            objects.extend(build_missing.without_duplicates(missing, taken, work))
         (work / 'stubs.s').write_text('.text\n')
         install_name = '/usr/lib/EncoreApps16.dylib'
         # The host SDK cannot resolve the device-only framework symbols in

@@ -102,14 +102,18 @@ extension Group {
 
 // iOS 16 uses NavigationBarItem.TitleDisplayMode for the inline title.
 public struct ToolbarTitleDisplayMode {
+    var isLarge = false
     public static var inline: Self { Self() }
+    public static var large: Self {
+        @_silgen_name("$s7SwiftUI23ToolbarTitleDisplayModeV5largeACvgZ") get { Self(isLarge: true) }
+    }
 }
 
 extension View {
     @_silgen_name("$s7SwiftUI4ViewPAAE23toolbarTitleDisplayModeyQrAA07ToolbarefG0VF")
     public func encoreTitleMode(_ mode: ToolbarTitleDisplayMode) -> some View {
         #if os(iOS)
-        return navigationBarTitleDisplayMode(.inline)
+        return navigationBarTitleDisplayMode(mode.isLarge ? .large : .inline)
         #else
         return self
         #endif
@@ -502,6 +506,9 @@ public struct EffectParameters: VisualEffect, Equatable {
     var sx: CGFloat = 1
     var sy: CGFloat = 1
     var anchor = UnitPoint.center
+    var angle = Angle.zero
+    var transform = CGAffineTransform.identity
+    var blur: CGFloat = 0
     public var parameters: Self { self }
 }
 public struct EmptyVisualEffect: VisualEffect {
@@ -540,7 +547,8 @@ private struct GeometryEffectReader<Effect: VisualEffect>: ViewModifier {
     var current = SwiftUI.State(initialValue: EffectParameters())
     func body(content: Content) -> some View {
         let p = current.wrappedValue
-        content.opacity(p.opacity).scaleEffect(x: p.sx, y: p.sy, anchor: p.anchor)
+        content.blur(radius: p.blur).opacity(p.opacity).scaleEffect(x: p.sx, y: p.sy, anchor: p.anchor)
+            .rotationEffect(p.angle, anchor: p.anchor).transformEffect(p.transform)
             .offset(x: p.x, y: p.y)
             .onGeometryChange(for: EffectParameters.self) { [effect] proxy in
                 effect(EmptyVisualEffect(), proxy).parameters

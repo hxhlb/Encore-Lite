@@ -28,6 +28,9 @@ public struct ScrollGeometry: Equatable {
 
 @frozen public enum ScrollPhase: Equatable {
     case idle, tracking, interacting, decelerating, animating
+    public var isScrolling: Bool {
+        @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg") get { self != .idle }
+    }
     public static func ==(lhs: Self, rhs: Self) -> Bool {
         switch (lhs, rhs) {
         case (.idle, .idle), (.tracking, .tracking), (.interacting, .interacting),

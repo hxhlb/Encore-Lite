@@ -50,6 +50,7 @@ static const bool kEmbeds = sizeof ENCORE_ROOT > 1;
 static NSString *const kState = kEmbeds ? @"/var/root/Library/encore-lite" : @"/var/lib/encore-lite";
 static NSString *const kData = JB "/usr/share/encore-lite";                // catalog.tsv, forced.txt, split-overlays.txt
 static NSString *const kHelper = JB "/usr/libexec/encore-lite/decrypt";
+static NSString *const kDecryptLog = JB "/var/log/encore-decrypt.log";
 static NSString *const kSigner = JB "/usr/bin/ldid";
 static NSString *const kLibraries = kEmbeds ? JB "/usr/lib/encore-lite" : @"/usr/lib";     // when embedding: all of kProvided, side by side
 static NSString *const kCompatName = @"/usr/lib/EncoreApps16.dylib";       // as the rewriter names it, wherever the file is
@@ -445,6 +446,7 @@ static void patchApp(const App &a) {
     if (NSDictionary *unfinished = recordOf(a.identifier); unfinished && describes(unfinished, a)) putBack(a, unfinished);
     NSString *work = [NSString stringWithFormat:@"%@/encore-patch-%d", kWork, getpid()], *copy = [work stringByAppendingPathComponent:a.path.lastPathComponent];
     remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
+    NSString *log = [work stringByAppendingPathComponent:@"decrypt.log"];
     try {
         unsigned long long size = 0;
         for (NSString *rel in filesBelow(a.path)) size += [NSFileManager.defaultManager attributesOfItemAtPath:[a.path stringByAppendingPathComponent:rel] error:nil].fileSize;
@@ -452,8 +454,7 @@ static void patchApp(const App &a) {
 
         say(@"  decrypting");
         stopApp(a);                         // a running copy would be reused instead of launched
-        NSString *log = [work stringByAppendingPathComponent:@"decrypt.log"];
-        int status = run(@[kHelper, @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
+        int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
         if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
 
         say(@"  checking what iOS 16 lacks");
@@ -507,7 +508,10 @@ static void patchApp(const App &a) {
             }
         } catch (const std::exception &) { putBack(a, entry); throw; }
         say(@"  done");
-    } catch (...) { remove(work); throw; }
+    } catch (...) {                         // the reason is often in the helper's log: keep the last one
+        copyfile(log.fileSystemRepresentation, kDecryptLog.fileSystemRepresentation, nullptr, COPYFILE_DATA);
+        remove(work); throw;
+    }
     remove(work);
 }
 

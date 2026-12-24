@@ -31,6 +31,83 @@ extern int ptrace(int, pid_t, void *, int);
 #include <unistd.h>
 #include <zlib.h>
 
+typedef struct {
+    task_t           task;
+    const char      *bundle_src, *bundle_dst, *main_name;
+    runtime_image_t  rt;
+    int              have_rt;
+    int              extra;     // frameworks decrypted
+} mapped_t;
+
+// Dump every encrypted image mapped in the target whose path is inside this bundle, unless the copy already has it.
+static void dump_mapped(void *context) {
+    mapped_t *t = context;
+    uint32_t img_count = 0;
+    char *paths = NULL;
+    struct dyld_image_info *imgs = target_list_images(t->task, &img_count, &paths);
+    if (!imgs) return;
+
+    const char *bs = t->bundle_src;
+    size_t bs_len = strlen(bs);
+    char bs_pri[4096];
+    snprintf(bs_pri, sizeof(bs_pri), "/private%s", bs);
+    size_t bs_alt_len = strlen(bs_pri);
+
+    for (uint32_t i = 0; i < img_count && imgs; i++) {
+        const char *ip = imgs[i].imageFilePath;
+        if (!ip) continue;
+        const char *rel = NULL;
+        if (strncmp(ip, bs, bs_len) == 0) rel = ip + bs_len;
+        else if (strncmp(ip, bs_pri, bs_alt_len) == 0) rel = ip + bs_alt_len;
+        if (!rel) continue;
+        while (*rel == '/') rel++;
+        if (!*rel) continue;
+        if (strcmp(rel, t->main_name) == 0) continue;
+
+        char rel_src[4096], rel_dst[4096];
+        snprintf(rel_src, sizeof(rel_src), "%s/%s", t->bundle_src, rel);
+        snprintf(rel_dst, sizeof(rel_dst), "%s/%s", t->bundle_dst, rel);
+
+        mach_vm_address_t base = (mach_vm_address_t)(uintptr_t)imgs[i].imageLoadAddress;
+        runtime_image_t img_rt;
+        if (target_read_runtime_image(t->task, base, &img_rt) != 0) continue;
+        if (!t->have_rt) { t->rt = img_rt; t->have_rt = 1; }
+
+        selected_slice_t sel;
+        if (select_runtime_slice(rel_src, &img_rt, &sel) != 1) continue;
+        if (!slice_needs_dump(&sel)) continue;
+        selected_slice_t dst_sel;           // by an earlier look or launch
+        if (select_runtime_slice(rel_dst, &img_rt, &dst_sel) == 1 && !slice_needs_dump(&dst_sel)) continue;
+
+        {
+            attrs_t a0; attrs_init(&a0);
+            attrs_str(&a0, "name", rel);
+            attrs_str(&a0, "kind", "framework");
+            attrs_uint(&a0, "size", sel.selected.crypt.cryptsize);
+            emit(LOG_DEBUG, "image.begin", &a0,
+                 "decrypting %s (%s)", rel,
+                 human_bytes(sel.selected.crypt.cryptsize));
+        }
+        dump_result_t dr = dump_image(rel_src, rel_dst, t->task, base, &sel);
+        attrs_t a; attrs_init(&a);
+        attrs_str(&a, "name", rel);
+        attrs_str(&a, "kind", "framework");
+        attrs_str(&a, "source", "vm_read");
+        if (dr == DUMP_OK) {
+            attrs_uint(&a, "size", sel.selected.crypt.cryptsize);
+            emit(LOG_INFO, "image.done", &a,
+                 "decrypted %s (%s)", rel,
+                 human_bytes(sel.selected.crypt.cryptsize));
+            t->extra++;
+        } else {
+            attrs_str(&a, "reason", dump_reason(dr));
+            emit(LOG_WARN, "image.failed", &a,
+                 "failed to dump %s (%s)", rel, dump_reason(dr));
+        }
+    }
+    free(paths); free(imgs);
+}
+
 int decrypt_bundle(const char *bundle_src, const char *bundle_dst,
                    const char *bundle_id) {
     char main_name[512];
@@ -147,7 +224,8 @@ int decrypt_bundle(const char *bundle_src, const char *bundle_dst,
 
     // 3s upper bound. Mach-exception delivery short-circuits the wait,
     // so healthy targets are the only thing that pays the full timeout.
-    spawn_run_and_suspend(task, exc, 3000);
+    mapped_t target = { .task = task, .bundle_src = bundle_src, .bundle_dst = bundle_dst, .main_name = main_name };
+    spawn_run_and_suspend(task, exc, 3000, dump_mapped, &target);
 
     // Retry the main-exec dump if the first attempt hit unfaulted
     // pages. By now dyld has the whole image mapped.
@@ -174,69 +252,13 @@ int decrypt_bundle(const char *bundle_src, const char *bundle_dst,
         }
     }
 
-    // 3) Enumerate images loaded in the (now suspended) target
-    //    and dump every encrypted one whose path is inside this bundle.
+    // 3) Whatever was mapped since the last look. The image list is also what the injection starts from.
+    dump_mapped(&target);
+    int extra = target.extra;
     uint32_t img_count = 0;
     char *paths = NULL;
     struct dyld_image_info *imgs = target_list_images(task, &img_count, &paths);
-    int extra = 0;
-
-    const char *bs = bundle_src;
-    size_t bs_len = strlen(bs);
-    char bs_pri[4096];
-    snprintf(bs_pri, sizeof(bs_pri), "/private%s", bs);
-    size_t bs_alt_len = strlen(bs_pri);
-
-    for (uint32_t i = 0; i < img_count && imgs; i++) {
-        const char *ip = imgs[i].imageFilePath;
-        if (!ip) continue;
-        const char *rel = NULL;
-        if (strncmp(ip, bs, bs_len) == 0) rel = ip + bs_len;
-        else if (strncmp(ip, bs_pri, bs_alt_len) == 0) rel = ip + bs_alt_len;
-        if (!rel) continue;
-        while (*rel == '/') rel++;
-        if (!*rel) continue;
-        if (strcmp(rel, main_name) == 0) continue;
-
-        char rel_src[4096], rel_dst[4096];
-        snprintf(rel_src, sizeof(rel_src), "%s/%s", bundle_src, rel);
-        snprintf(rel_dst, sizeof(rel_dst), "%s/%s", bundle_dst, rel);
-
-        mach_vm_address_t base = (mach_vm_address_t)(uintptr_t)imgs[i].imageLoadAddress;
-        runtime_image_t img_rt;
-        if (target_read_runtime_image(task, base, &img_rt) != 0) continue;
-        if (!have_bundle_rt) { bundle_rt = img_rt; have_bundle_rt = 1; }
-
-        selected_slice_t sel;
-        if (select_runtime_slice(rel_src, &img_rt, &sel) != 1) continue;
-        if (!slice_needs_dump(&sel)) continue;
-
-        {
-            attrs_t a0; attrs_init(&a0);
-            attrs_str(&a0, "name", rel);
-            attrs_str(&a0, "kind", "framework");
-            attrs_uint(&a0, "size", sel.selected.crypt.cryptsize);
-            emit(LOG_DEBUG, "image.begin", &a0,
-                 "decrypting %s (%s)", rel,
-                 human_bytes(sel.selected.crypt.cryptsize));
-        }
-        dump_result_t dr = dump_image(rel_src, rel_dst, task, base, &sel);
-        attrs_t a; attrs_init(&a);
-        attrs_str(&a, "name", rel);
-        attrs_str(&a, "kind", "framework");
-        attrs_str(&a, "source", "vm_read");
-        if (dr == DUMP_OK) {
-            attrs_uint(&a, "size", sel.selected.crypt.cryptsize);
-            emit(LOG_INFO, "image.done", &a,
-                 "decrypted %s (%s)", rel,
-                 human_bytes(sel.selected.crypt.cryptsize));
-            extra++;
-        } else {
-            attrs_str(&a, "reason", dump_reason(dr));
-            emit(LOG_WARN, "image.failed", &a,
-                 "failed to dump %s (%s)", rel, dump_reason(dr));
-        }
-    }
+    if (!have_bundle_rt && target.have_rt) { bundle_rt = target.rt; have_bundle_rt = 1; }
 
     // 4) Inject dlopen for any encrypted bundle Mach-O dyld didn't map.
     if (have_bundle_rt) {
