@@ -17,11 +17,6 @@ public struct _UITraitGlassContainerMorphTarget : UITraitDefinition {
   public static let defaultValue: UIView? = nil
   public init() {}
 }
-public struct UITraitSceneCaptureState : UITraitDefinition {
-  public static let defaultValue: UISceneCaptureState = .unspecified
-  public static let _defaultValueRepresentsUnspecified: Bool = true
-  public init() {}
-}
 public struct UITraitSystemPrefersReducedResourceUsage : UITraitDefinition {
   public static let defaultValue: Bool = false
   public init() {}

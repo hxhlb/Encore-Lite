@@ -7,6 +7,7 @@
 //
 // Whatever the index cannot settle goes to the runtime: imported C types (each image has a descriptor of its own),
 // conformances of Objective-C classes, conditional ones, and pairs that more than one record speaks of.
+#include "../../../../shims/common/ElleKit.h"
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -139,18 +140,27 @@ Segment *build(const Records *images, uint32_t count) {
 }
 
 bool full = false;
+void add(const int32_t *start, size_t count) {
+  if (!start || !count) return;
+  os_unfair_lock_lock(&lock);
+  uint32_t n = waiting.load(std::memory_order_relaxed);
+  if (n < sizeof pending / sizeof *pending) {
+    pending[n] = {start, (uint32_t)count};
+    waiting.store(n + 1, std::memory_order_release);
+  } else full = true;
+  os_unfair_lock_unlock(&lock);
+}
 void imageAdded(const struct mach_header *header, intptr_t) {
   if (header->flags & 0x80000000) return;       // MH_DYLIB_IN_CACHE: dyld has these in tables of its own
   unsigned long size = 0;
   auto start = (const int32_t *)getsectiondata((const struct mach_header_64 *)header, "__TEXT", "__swift5_proto", &size);
-  if (!start || size < 4) return;
-  os_unfair_lock_lock(&lock);
-  uint32_t n = waiting.load(std::memory_order_relaxed);
-  if (n < sizeof pending / sizeof *pending) {
-    pending[n] = {start, (uint32_t)(size / 4)};
-    waiting.store(n + 1, std::memory_order_release);
-  } else full = true;
-  os_unfair_lock_unlock(&lock);
+  add(start, size / 4);
+}
+// A program can also hand the runtime records from anywhere. Claude does so for most of its own.
+void (*originalRegister)(const int32_t *, const int32_t *);
+void registerConformances(const int32_t *begin, const int32_t *end) {
+  if (end > begin) add(begin, (size_t)(end - begin));
+  originalRegister(begin, end);
 }
 
 const Segment *index() {
@@ -237,7 +247,11 @@ __attribute__((constructor)) static void encore_index_conformances() {
   auto core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   getWitnessTable = core ? (decltype(getWitnessTable))dlsym(core, "swift_getWitnessTable") : nullptr;
   auto find = (decltype(findWithDyld))dlsym(RTLD_DEFAULT, "_dyld_find_protocol_conformance");
-  if (!getWitnessTable || !find) return;
+  auto hook = encoreHookFunction();
+  auto target = core ? dlsym(core, "swift_registerProtocolConformances") : nullptr;
+  if (!getWitnessTable || !find || !hook || !target) return;
+  hook(target, (void *)registerConformances, (void **)&originalRegister);
+  if (!originalRegister) return;
   _dyld_register_func_for_add_image(imageAdded);
   findWithDyld = find;
 }

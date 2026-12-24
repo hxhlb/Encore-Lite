@@ -3,7 +3,6 @@
 #import "../../trait-storage/Traits.h"
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, _UIHDRHeadroomUsage) { _UIHDRHeadroomUsageDefault = 0, _UIHDRHeadroomUsageHigh = 1 };
-typedef NS_ENUM(NSInteger, UISceneCaptureState) { UISceneCaptureStateUnspecified = -1, UISceneCaptureStateInactive = 0, UISceneCaptureStateActive = 1 };
 typedef NS_ENUM(NSInteger, UINavigationItemTitleAlignment) { UINavigationItemTitleAlignmentAutomatic = 0, UINavigationItemTitleAlignmentLeading = 1, UINavigationItemTitleAlignmentCenter = 2 };
 typedef NS_ENUM(NSInteger, _UIWindowSceneActivationInteractionPolicy) { _UIWindowSceneActivationInteractionPolicyDefault = 0 };
 typedef NS_ENUM(NSInteger, _UIUserInterfacePresentationSemanticContext) { _UIUserInterfacePresentationSemanticContextUnspecified = 0 };
