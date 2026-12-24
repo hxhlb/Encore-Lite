@@ -113,7 +113,8 @@ def build(work, name, sdk, symbols, link):
     if name in ('controls', 'weak-controls'):
         prefix = '_$s9WidgetKit13ControlCenterC'
         expected = {prefix + s for s in ('Ma', '6sharedACvgZ', '14reloadControls6ofKindySS_tFTj',
-                                         '17reloadAllControlsyyFTj')}
+                                         '17reloadAllControlsyyFTj',
+                                         '15currentControlsSayAA0C4InfoVGyYaKFTjTu')} | {'_$s9WidgetKit11ControlInfoV4kindSSvg'}
         if not expected <= selected:
             raise ValueError(f'Missing ControlCenter SDK bindings: {expected - selected}')
     if name == 'lazy-lifetime':

@@ -11,7 +11,7 @@ private func refresh(_ center: ControlCenter, _ kind: String) {
 }
 
 @main struct Controls {
-    static func main() {
+    static func main() async throws {
         #if WEAK_CONTROLS
         guard hasControlMetadata() != 0 else {
             print("WidgetKit.ControlCenter metadata is unbound")
@@ -24,6 +24,8 @@ private func refresh(_ center: ControlCenter, _ kind: String) {
             precondition(next === center && type(of: next) == ControlCenter.self)
             refresh(next, "org.encore.test.control.\(index)")
         }
+        let controls = try await center.currentControls()
+        precondition(controls.map(\.kind).isEmpty)
         print("ControlCenter preserved identity through 256 reload cycles")
     }
 }

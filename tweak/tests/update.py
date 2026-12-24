@@ -49,7 +49,8 @@ def check(args):
         was = {'lib': old / 'usr/lib/EncoreApps16.dylib', 'data': old / 'usr/share/encore-lite'}
         libraries = d / 'libraries'
         libraries.mkdir()
-        for p in list(old.glob('usr/lib/swift/*.dylib')) + list(old.glob('System/Library/Frameworks/*/*')) + [COMPAT_LIB]:
+        moved = 'usr/lib/encore-lite/*', 'System/Library/Frameworks/*/*'     # since 0.3.2, and before
+        for p in [*old.glob('usr/lib/swift/*.dylib'), *(p for m in moved for p in old.glob(m)), COMPAT_LIB]:
             if p.is_file():
                 (libraries / p.name).write_bytes(p.read_bytes())
 

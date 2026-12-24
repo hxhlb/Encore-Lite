@@ -75,6 +75,7 @@ typedef NS_ENUM(NSInteger, UINSToolbarItemPresentationSize) {
 typedef NSString * UIContentSizeCategory NS_TYPED_ENUM;
 extern UIContentSizeCategory const UIContentSizeCategoryUnspecified;
 extern UIContentSizeCategory const UIContentSizeCategoryLarge;
+extern NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs, UIContentSizeCategory rhs) NS_REFINED_FOR_SWIFT;
 
 @interface UITraitCollection : NSObject <NSCopying>
 @property (nonatomic, readonly) UIUserInterfaceIdiom userInterfaceIdiom;

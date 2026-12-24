@@ -7,6 +7,14 @@ public class ControlCenter {
 
     private init() {}
 
+    // Muse asks for the list right after it starts.
+    public func currentControls() async throws -> [ControlInfo] { [] }
     public func reloadControls(ofKind kind: String) {}
     public func reloadAllControls() {}
+}
+
+// No control exists, so nothing creates one of these. Apps need the type for the list above.
+public struct ControlInfo: Identifiable, Hashable {
+    public let kind: String
+    public var id: String { kind }
 }

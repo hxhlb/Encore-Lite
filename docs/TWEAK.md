@@ -55,6 +55,7 @@ When the package is updated, the next `encore-patch auto` copies the new librari
 On Dopamine the re-signed programs count as platform binaries, and iOS does not let those load libraries with the App Store's signature.
 So the libraries that need no rewriting are signed again too, decrypted first if need be (0.3.2; before it, ChatGPT stopped at launch). If one cannot be
 decrypted, the third attempt leaves it as it is.
+Of a universal library only the arm64 part is kept, which is the one apps load (0.3.3; before it, Grok stopped at launch).
 
 RootHide is the same with the package's files in a folder whose name changes with each jailbreak. The apps note that name beside the
 libraries, and it is written again when it has changed.

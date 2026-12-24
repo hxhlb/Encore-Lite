@@ -120,6 +120,24 @@ static void writeFile(NSString *path, const void *bytes, size_t size, const stru
     if (!ok || rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation)) { int e = errno; unlink(temporary.fileSystemRepresentation); fail(@"cannot write %@: %s", path, strerror(e)); }
 }
 // Every regular file of an app, as sorted relative paths. Links are not followed, and the Apple Watch app inside is not ours.
+// A file for several kinds of processor.
+static bool isUniversal(NSString *path) {
+    uint32_t magic = 0; int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return false;
+    bool yes = read(fd, &magic, 4) == 4 && ntohl(magic) == 0xCAFEBABE; close(fd); return yes;
+}
+
+// The part of a universal file that apps load, or nothing. Java classes begin with the same four bytes, so it has to be a program.
+static Bytes arm64Part(const Bytes &d) {
+    auto u32 = [&](size_t at) -> uint32_t { if (at + 4 > d.size()) return 0; uint32_t v; memcpy(&v, d.data() + at, 4); return ntohl(v); };
+    for (uint32_t i = 0, n = std::min(u32(4), 16u); i < n; i++) {
+        size_t entry = 8 + i * 20, offset = u32(entry + 8), size = u32(entry + 12);
+        if (u32(entry) != 0x0100000c || (u32(entry + 4) & 0xffffff) == 2 /* arm64e */ || size < 32 || offset + size > d.size()) continue;
+        if (u32(offset) == 0xCFFAEDFE) return Bytes(d.begin() + offset, d.begin() + offset + size);
+    }
+    return {};
+}
+
 static NSArray<NSString *> *filesBelow(NSString *root) {
     NSMutableArray *out = [NSMutableArray array];
     NSDirectoryEnumerator *e = [NSFileManager.defaultManager enumeratorAtPath:root];
@@ -605,10 +623,12 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
     NSMutableArray *out = [NSMutableArray array]; NSMutableDictionary<NSString *, NSNumber *> *ours = [NSMutableDictionary dictionary];
     auto resigned = [&](NSString *rel) {
         NSString *path = [a.path stringByAppendingPathComponent:rel];
-        return [changing containsObject:rel] || (looksLikeMacho(path) && !signedByStore(readFile(path)));
+        return [changing containsObject:rel] || (looksLikeMacho(path) && !signedByStore(readFile(path)))
+            || (isUniversal(path) && !signedByStore(arm64Part(readFile(path))));
     };
     for (NSString *rel in filesBelow(a.path)) @autoreleasepool {
-        if ([rel isEqual:a.executable] || !looksLikeMacho([a.path stringByAppendingPathComponent:rel]) || resigned(rel)) continue;
+        NSString *path = [a.path stringByAppendingPathComponent:rel];
+        if ([rel isEqual:a.executable] || !(looksLikeMacho(path) || isUniversal(path)) || resigned(rel)) continue;
         NSRange inside = [rel rangeOfString:@".appex/"];
         if (inside.location != NSNotFound) {
             NSString *extension = [rel substringToIndex:NSMaxRange(inside) - 1];
@@ -656,6 +676,14 @@ static void patchApp(const App &a, bool settle = false) {
         int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
         if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
 
+        // What gets signed again is one program: keep only the part of a universal library that apps load.
+        if (kEmbeds) for (NSString *rel in filesBelow(copy)) @autoreleasepool {
+            NSString *path = [copy stringByAppendingPathComponent:rel]; struct stat st;
+            if (!isUniversal(path) || stat(path.fileSystemRepresentation, &st)) continue;
+            Bytes part = arm64Part(readFile(path));
+            if (!part.empty()) writeFile(path, part.data(), part.size(), &st);
+        }
+
         say(@"  checking what iOS 16 lacks");
         NSString *findings = [work stringByAppendingPathComponent:@"findings.tsv"];
         if (run(@[NSBundle.mainBundle.executablePath, @"probe", copy], findings)) fail(@"the check did not finish");
@@ -694,7 +722,7 @@ static void patchApp(const App &a, bool settle = false) {
         for (auto &l : libraries) [embedded addObject:@(fileName(l).c_str())];
         if (kEmbeds) [embedded addObjectsFromArray:markersOf(a.identifier)];
         NSDictionary *entry = @{@"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
-                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"storeSigned": @(unsettled), @"date": NSDate.date};
+                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"date": NSDate.date};
         if (![entry writeToFile:[record stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
         stopApp(a);
         try {
@@ -758,12 +786,12 @@ static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary
     chmod(kLaunchState.fileSystemRepresentation, 0644);
 }
 
-// Versions before 0.3.2 left libraries alone that needed no rewriting. Such an app goes back to its App Store files, to be patched anew.
+// Versions before 0.3.2 left libraries alone that needed no rewriting, and 0.3.2 universal ones. Such an app goes back to its App Store files, to be patched anew.
 static void undoHalfSigned(const App &a) {
     NSDictionary *record = recordOf(a.identifier);
-    if (!signsEverything() || !record || record[@"storeSigned"] || !describes(record, a) || conditionOf(a) != Patched) return;
+    if (!signsEverything() || !record || record[@"allSigned"] || !describes(record, a) || conditionOf(a) != Patched) return;
     if (storeLibraries(a, nil).count) { say(@"%@: patching it again, its libraries were not all signed", a.name); stopApp(a); putBack(a, record); return; }
-    NSMutableDictionary *checked = [record mutableCopy]; checked[@"storeSigned"] = @0;
+    NSMutableDictionary *checked = [record mutableCopy]; checked[@"allSigned"] = @0;
     [checked writeToFile:[recordFolder(a.identifier) stringByAppendingPathComponent:@"record.plist"] atomically:YES];
 }
 

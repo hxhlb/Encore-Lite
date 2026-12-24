@@ -618,3 +618,11 @@ extension UIPresentationController {
     @_silgen_name("$sSo24UIPresentationControllerC5UIKitE25unregisterForTraitChangesyySo25UITraitChangeRegistration_pF")
     public func unregisterTraits(_ token: NSObject) { encoreStopObservingTraits(token) }
 }
+
+// iOS 16 has the operators, but the conformance came with iOS 17. The name keeps this one apart from the system's operator.
+extension UIContentSizeCategory: Comparable {
+  @_silgen_name("encoreContentSizeCategoryIsLess")
+  public static func < (left: UIContentSizeCategory, right: UIContentSizeCategory) -> Bool {
+    __UIContentSizeCategoryCompareToCategory(left, right) == .orderedAscending
+  }
+}
