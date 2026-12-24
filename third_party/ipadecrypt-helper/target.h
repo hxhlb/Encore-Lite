@@ -10,6 +10,9 @@
 // the main app's load address before dyld populates aii.infoArray.
 int target_find_main_base(task_t task, mach_vm_address_t *out);
 
+// The same for dyld, which only writes its address down once it runs.
+int target_find_dyld_base(task_t task, mach_vm_address_t *out);
+
 // Read mach_header[_64] at a runtime base and capture its arch.
 int target_read_runtime_image(task_t task, mach_vm_address_t base,
                               runtime_image_t *out);

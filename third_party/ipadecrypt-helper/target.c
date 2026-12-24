@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-int target_find_main_base(task_t task, mach_vm_address_t *out) {
+static int find_base(task_t task, uint32_t filetype, mach_vm_address_t *out) {
     mach_vm_address_t addr = 0;
     for (;;) {
         mach_vm_size_t sz = 0;
@@ -24,7 +24,7 @@ int target_find_main_base(task_t task, mach_vm_address_t *out) {
                 (mach_vm_address_t)(uintptr_t)&hdr, &n) == KERN_SUCCESS &&
             n == sizeof(hdr) &&
             (hdr.magic == MH_MAGIC_64 || hdr.magic == MH_MAGIC) &&
-            hdr.filetype == MH_EXECUTE) {
+            hdr.filetype == filetype) {
             *out = addr;
             return 0;
         }
@@ -32,6 +32,9 @@ int target_find_main_base(task_t task, mach_vm_address_t *out) {
         addr += sz;
     }
 }
+
+int target_find_main_base(task_t task, mach_vm_address_t *out) { return find_base(task, MH_EXECUTE, out); }
+int target_find_dyld_base(task_t task, mach_vm_address_t *out) { return find_base(task, MH_DYLINKER, out); }
 
 int target_read_runtime_image(task_t task, mach_vm_address_t base,
                               runtime_image_t *out) {

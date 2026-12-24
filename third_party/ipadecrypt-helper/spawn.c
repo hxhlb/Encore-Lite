@@ -12,6 +12,7 @@
 #include <mach/arm/thread_status.h>
 #include <signal.h>
 #include <stddef.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,43 @@ static pid_t find_pid_by_path(const char *exec_path, int ms_budget) {
         usleep(50 * 1000);
     }
     return 0;
+}
+
+// SBSLaunchApplicationWithIdentifier on a thread of its own, so that the new process is seen while SpringBoard still starts it.
+// Not every jailbreak keeps a suspended launch suspended (RootHide on A16): there the app runs, misses a library iOS 16 lacks and
+// is gone after 45 ms.
+typedef struct { cf_string_t bundle_id; _Atomic int rc, done; } launch_t;
+
+static void *launch_main(void *context) {
+    launch_t *l = context;
+    l->rc = SBSLaunch_(l->bundle_id, 1);
+    l->done = 1;
+    return NULL;
+}
+
+static int list_pids(pid_t *pids, int capacity) {
+    int n = proc_listallpids(pids, capacity * (int)sizeof(pid_t));
+    return n < 0 ? 0 : n > capacity ? capacity : n;
+}
+
+// The process of `exec_path` that was not among `before`, as soon as it exists. 0 when the launch failed or shows nothing in time.
+static pid_t catch_launch(launch_t *l, const char *exec_path, const pid_t *before, int count) {
+    enum { CAPACITY = 8192 };
+    pid_t *now = malloc(CAPACITY * sizeof(pid_t)), found = 0;
+    // `done` counts too: SpringBoard has started the process by then. The whole wait is bounded in case it never answers.
+    for (int round = 0, after = 0; now && !found && round < 60000 && after < 1000; round++) {
+        if (l->done) { if (l->rc != 0) break; after++; }
+        int n = list_pids(now, CAPACITY);
+        for (int i = n - 1; i >= 0 && !found; i--) {
+            int old = 0;
+            for (int k = 0; k < count && !old; k++) old = before[k] == now[i];
+            char p[4096];
+            if (!old && proc_pidpath(now[i], p, sizeof(p)) > 0 && fs_path_equiv(p, exec_path)) found = now[i];
+        }
+        if (!found) usleep(300);
+    }
+    free(now);
+    return found;
 }
 
 extern int csops(pid_t, unsigned int, void *, size_t);
@@ -175,20 +213,37 @@ static int sbs_launch(const char *bundle_id, const char *exec_path,
     if (load_sbs() != 0) return -1;
     cf_string_t bid = CFStringCreateWithCString_(NULL, bundle_id, 0x08000100);
     if (!bid) return -1;
-    int rc = SBSLaunch_(bid, 1);
-    CFRelease_(bid);
-    if (rc != 0) {
-        dbg("SBSLaunch(%s)=%d", bundle_id, rc);
+    static pid_t before[8192];
+    const int count = list_pids(before, 8192);
+    launch_t *launch = calloc(1, sizeof(*launch));      // the thread may outlive this function: never freed
+    if (!launch) { CFRelease_(bid); return -1; }
+    launch->bundle_id = bid;
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, launch_main, launch) != 0) launch_main(launch);
+    else pthread_detach(thread);
+    pid_t pid = catch_launch(launch, exec_path, before, count);
+    if (pid == 0 && launch->done && launch->rc != 0) {
+        dbg("SBSLaunch(%s)=%d", bundle_id, launch->rc);
         return -1;
     }
-    pid_t pid = find_pid_by_path(exec_path, 2000);
-    if (pid == 0) { dbg("SBS launch produced no pid"); return -1; }
+    if (pid == 0) pid = find_pid_by_path(exec_path, 100);        // one that was running before
+    if (pid == 0) {
+        attrs_t a; attrs_init(&a);
+        attrs_str(&a, "bundle_id", bundle_id);
+        emit(LOG_WARN, "target.vanished", &a, "SpringBoard launched %s, but its process was gone or never seen", bundle_id);
+        return -1;
+    }
     task_t task = MACH_PORT_NULL;
-    if (task_for_pid(mach_task_self(), pid, &task) != KERN_SUCCESS) {
-        dbg("task_for_pid(%d) after SBS failed", pid);
+    kern_return_t kr = task_for_pid(mach_task_self(), pid, &task);
+    if (kr != KERN_SUCCESS) {
+        attrs_t a; attrs_init(&a);
+        attrs_int(&a, "pid", pid);
+        attrs_int(&a, "err", kr);
+        emit(LOG_WARN, "target.no_task", &a, "task_for_pid(%d) after SpringBoard's launch: %d", pid, kr);
         kill(pid, SIGKILL);
         return -1;
     }
+    task_suspend(task);         // first of all: nothing else may be holding it
     // Attach as debugger to flip CS_DEBUGGED (lets us patch dyld __TEXT
     // without a CODESIGNING kill on strict-CS jailbreaks). This also
     // Mach-suspends the task while stopped; SBS's suspended:1 relies on
@@ -302,6 +357,7 @@ int spawn_suspended(const char *bundle_id, const char *exec_path,
         kill(pid, SIGKILL);
         return -1;
     }
+    task_suspend(task);         // a jailbreak's exec hook may continue the stopped child
     *out_ptrace = 1;
     *out_pid = pid;
     *out_task = task;

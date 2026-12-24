@@ -55,6 +55,13 @@ an activity (16.2), the Dynamic Island (16.1) and widgets inside `if #available`
 No phone with iOS 16.0 was at hand. The stand-ins ran on iOS 16.7 in place of the system's own: a Live Activity from start to end, and the
 widgets of Muse, Todoist and Duolingo, which gave the same descriptions as with the system's. The path was checked with the shared cache of 16.0.3.
 
+## Decrypting an app that does not stay suspended
+
+The decryption has SpringBoard launch the app suspended. On RootHide (iPhone 14 Pro Max, iOS 16.6 beta) the app ran all the same, missed a
+library iOS 16 lacks and was gone after 45 ms, before the helper, which looked every 50 ms, had seen it: no app was ever adapted there.
+Since 0.4.2 the helper watches while SpringBoard starts the app, freezes it at once, and finds dyld in its memory by itself. That is inferred from
+crash reports; it has not run on such a phone. On the iPhone X it gives the same files as before, in a tenth of the time.
+
 ## Opened before it is ready
 
 `EncoreLaunch` holds an app back until it is adapted. An app that could not be adapted opens, says why, and most likely closes at once with

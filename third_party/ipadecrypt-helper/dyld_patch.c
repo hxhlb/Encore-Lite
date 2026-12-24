@@ -31,6 +31,18 @@ static uint64_t symtab_lookup(const uint8_t *symtab, uint32_t nsyms,
     return 0;
 }
 
+// Where this process's dyld is, if that is in the shared cache.
+extern const void *_dyld_get_shared_cache_range(size_t *length);
+static mach_vm_address_t own_cached_dyld(void) {
+    struct task_dyld_info tdi;
+    mach_msg_type_number_t cnt = TASK_DYLD_INFO_COUNT;
+    size_t length = 0;
+    const uintptr_t cache = (uintptr_t)_dyld_get_shared_cache_range(&length);
+    if (!cache || task_info(mach_task_self(), TASK_DYLD_INFO, (task_info_t)&tdi, &cnt) != KERN_SUCCESS) return 0;
+    const uintptr_t dyld = (uintptr_t)((const struct dyld_all_image_infos *)tdi.all_image_info_addr)->dyldImageLoadAddress;
+    return dyld >= cache && dyld < cache + length ? dyld : 0;
+}
+
 // Neutralize every `bl <target_va>` call site in [text, text+text_len).
 //   trailing brk #1  -> `b +8`  (skip call + noreturn marker)
 //   otherwise        -> NOP the bl (fall through to the next real insn,
@@ -223,6 +235,14 @@ int dyld_patch_apply(task_t task,
             }
         }
     }
+    // Frozen before dyld's first instruction, the target has no address there, or the unslid one from the file.
+    struct mach_header_64 at = {0};
+    mach_vm_size_t have = 0;
+    if (mach_vm_read_overwrite(task, dyld_base, sizeof(at), (mach_vm_address_t)(uintptr_t)&at, &have) != KERN_SUCCESS ||
+        at.magic != MH_MAGIC_64 || at.filetype != MH_DYLINKER) {
+        mach_vm_address_t mapped = 0;
+        if (target_find_dyld_base(task, &mapped) == 0) dyld_base = mapped;
+    }
     if (!dyld_base) dyld_base = target_libdyld_fb;
     if (dyld_base && dyld_base != target_libdyld_fb) {
         attrs_t a; attrs_init(&a);
@@ -251,6 +271,12 @@ int dyld_patch_apply(task_t task,
     // procursus sidecar) carries a symbol table; a stripped dyld is the
     // only thing that would defeat it, and none ship.
     int symtab_hits = dyld_symtab_patch(task, dyld_base);
+    // An unmodified dyld goes on in its copy in the shared cache once it runs. The cache is at the same place in every process, and
+    // this one uses that copy if there is one.
+    {
+        mach_vm_address_t cached = own_cached_dyld();
+        if (cached && cached != dyld_base) symtab_hits += dyld_symtab_patch(task, cached);
+    }
     hits += symtab_hits;
 
     // Always reassign so a prior bundle's value can't leak (the appex

@@ -10,6 +10,7 @@
 #import <UIKit/UIKit.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <zlib.h>
 #import "DecryptDay.h"
 #import "Install.h"
@@ -19,14 +20,21 @@ static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
 static NSString *const kDecryptDayOn = @"/private/var/tmp/encore-decryptday.on";
 
 // ---- jailbreak root ---------------------------------------------------------
-// The daemon logs and state sit under the jailbreak root: '' on rootful, /var/jb on rootless/RootHide.
+// The daemon logs and state sit under the jailbreak root: '' on rootful, /var/jb on rootless, and on RootHide a folder with a new
+// name after each jailbreak. This app is in it (<root>/Applications/EncoreLite.app), so it knows the name.
+static NSString *roothideRoot(void) {
+    NSString *path = NSBundle.mainBundle.bundlePath, *below = @"/Applications/EncoreLite.app";
+    return [path containsString:@"/.jbroot-"] && [path hasSuffix:below] ? [path substringToIndex:path.length - below.length] : nil;
+}
 static NSString *jbRoot(void) {
+    if (roothideRoot()) return roothideRoot();
     struct stat st;
     if (stat("/var/jb", &st) == 0 && S_ISDIR(st.st_mode)) return @"/var/jb";
     return @"";
 }
 static NSString *jbPath(NSString *p) { return [jbRoot() stringByAppendingString:p]; }
-static NSString *stateDir(void) {
+static NSString *stateDir(void) {                       // kState in patcher/main.mm
+    if (roothideRoot()) return jbPath(@"/var/lib/encore-lite");
     NSString *rootless = @"/var/root/Library/encore-lite";
     return [jbRoot() length] ? rootless : @"/var/lib/encore-lite";
 }
@@ -120,15 +128,22 @@ static NSData *collectLogsZip(void) {
     NSMutableString *info = [NSMutableString string];
     UIDevice *d = UIDevice.currentDevice;
     [info appendFormat:@"Encore Lite diagnostics\nDate: %@\n", NSDate.date];
-    [info appendFormat:@"Model: %@\niOS (real): %@\n", d.model, d.systemVersion];
+    struct utsname machine; uname(&machine);
+    [info appendFormat:@"Encore Lite: %@\n", NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"]];
+    [info appendFormat:@"Model: %@ (%s)\niOS (real): %@\n", d.model, machine.machine, d.systemVersion];
     [info appendFormat:@"Spoofing: %@\n", spoofingOn() ? @"ON (reports iOS 18.7)" : @"OFF (reports real iOS 16)"];
     [info appendFormat:@"Jailbreak root: %@\n", [jbRoot() length] ? jbRoot() : @"/ (rootful)"];
+    // What is missing says as much as what is there.
+    for (NSString *p in @[jbPath(@"/var/log/encore-patch.log"), jbPath(@"/var/log/encore-decrypt.log"), stateDir(), @"/private/var/tmp/encore-launch.plist"])
+        [info appendFormat:@"%@: %s\n", p, access(p.fileSystemRepresentation, R_OK) ? strerror(errno) : "found"];
     [zip add:@"summary.txt" data:[info dataUsingEncoding:NSUTF8StringEncoding]];
     // 2) encore logs
     for (NSString *p in @[jbPath(@"/var/log/encore-patch.log"), jbPath(@"/var/log/encore-decrypt.log")]) {
         NSData *data = [NSData dataWithContentsOfFile:p];
         if (data) [zip add:[@"logs/" stringByAppendingString:p.lastPathComponent] data:data];
     }
+    NSData *launch = [NSData dataWithContentsOfFile:@"/private/var/tmp/encore-launch.plist"];
+    if (launch) [zip add:@"state/encore-launch.plist" data:launch];
     // 3) adaptation state
     for (NSString *n in @[@"failures.plist", @"skip.plist"]) {
         NSData *data = [NSData dataWithContentsOfFile:[stateDir() stringByAppendingPathComponent:n]];
@@ -146,6 +161,8 @@ static NSData *collectLogsZip(void) {
     NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-7 * 24 * 3600];
     for (NSString *f in files) {
         if (![f.pathExtension isEqual:@"ips"] && ![f.pathExtension isEqual:@"crash"]) continue;
+        // Reports of battery and disk use are no crashes and took the place of some.
+        if ([f containsString:@"_resource-"] && ![f hasPrefix:@"decrypt."] && ![f hasPrefix:@"encore-patch."]) continue;
         NSString *full = [cr stringByAppendingPathComponent:f];
         NSDate *m = [NSFileManager.defaultManager attributesOfItemAtPath:full error:nil].fileModificationDate;
         if (m && [m compare:cutoff] == NSOrderedAscending) continue;
