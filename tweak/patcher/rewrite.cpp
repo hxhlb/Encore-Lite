@@ -80,6 +80,9 @@ const std::map<std::string, std::string> kRenamed = {
 
 // swift-perception as a framework: it has to choose Observation like the app, which was built for iOS 17 without asking.
 const std::set<std::string> kPerception = {"Perception", "PerceptionCore"};
+bool containsPerception(const Bytes &d) {                    // swift-perception linked into this program
+    return memmem(d.data(), d.size(), "\0_PerceptionRegistrar", 22) && memmem(d.data(), d.size(), "\0PerceptionCore", 16);
+}
 
 bool plainFunction(const std::string &name) {
     if (starts(name, "_OBJC_")) return false;
@@ -332,8 +335,9 @@ Bytes encore_rewrite_macho(const Bytes &original, const RewriteSettings &S, cons
         std::string replacement = it->second;
         // An app on iOS 16's SwiftUI told that its minimum is available would reach newer SwiftUI that is not there.
         if (e.name == "__availability_version_check" && !widget) {
-            if (!kPerception.count(own)) continue;
-            replacement = "_encore_observation_check";
+            if (kPerception.count(own)) replacement = "_encore_observation_check";
+            else if (containsPerception(original)) replacement = "_encore_perception_check";
+            else continue;
         }
         if (!inExports(replacement)) continue;
         memset(data.data() + e.nameOffset, 0, e.name.size());

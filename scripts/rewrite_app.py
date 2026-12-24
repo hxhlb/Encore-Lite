@@ -381,6 +381,11 @@ RENAMED_IMPORTS = {
 PERCEPTION = {'Perception', 'PerceptionCore'}
 
 
+def contains_perception(data):
+    """Whether swift-perception is linked into this program. A renamed copy of it (PSPDFKit) asks consistently and is left alone."""
+    return b'\0_PerceptionRegistrar\0' in data and b'\0PerceptionCore\0' in data
+
+
 def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                   extra_dylibs=(), allow_encrypted=False,
                   overlay_symbols=None, reexport_overlays=(), reexported=frozenset(),
@@ -559,7 +564,8 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         # On iOS 16's SwiftUI only widget extensions are told their minimum is available: an app there would reach
         # newer SwiftUI that does not exist, while a widget's fallback loses the margins and background iOS 17 gave it.
         if ent['name'] == '__availability_version_check' and compat_path.endswith('/EncoreApps16.dylib') and not widget:
-            replacement = '_encore_observation_check' if own_name in PERCEPTION else None
+            replacement = '_encore_observation_check' if own_name in PERCEPTION else \
+                '_encore_perception_check' if contains_perception(original) else None
         if replacement and replacement in exports:
             start = ent['name_offset']
             data[start:start + len(ent['name'])] = replacement.encode().ljust(len(ent['name']), b'\0')
