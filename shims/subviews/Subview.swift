@@ -839,16 +839,16 @@ extension ToolbarItemPlacement {
 
 public struct ContainerBackgroundPlacement: Hashable, Sendable {
     // Empty: see MobileWidgetBackground.swift.
-    public static var navigation: Self { Self() }
+    public static var navigation: Self { .of(.screen) }
     @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV19navigationSplitViewACvgZ")
-    public static func encoreSplitPlacement() -> Self { Self() }
+    public static func encoreSplitPlacement() -> Self { .of(.screen) }
 }
 
 extension View {
     @_silgen_name("$s7SwiftUI4ViewPAAE19containerBackground_3forQrqd___AA09ContainerE9PlacementVtAA10ShapeStyleRd__lF")
     public func encoreContainerBackground<S: ShapeStyle>(_ style: S, for placement: ContainerBackgroundPlacement) -> some View {
 #if ENCORE_MOBILE
-        EncoreWidgetContainer(content: self, background: Rectangle().fill(style), alignment: .center)
+        EncoreWidgetContainer(content: self, background: Rectangle().fill(style), alignment: ContainerPlace.take().marked(.center))
 #else
         background(style, ignoresSafeAreaEdges: .all)
 #endif
