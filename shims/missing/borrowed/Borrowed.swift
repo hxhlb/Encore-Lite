@@ -53,7 +53,28 @@ public final class EncoreRenderer<Content: View>: Observable {}
 
 public struct EncoreCalendarIdentifier: CustomDebugStringConvertible {
     let value: Calendar.Identifier
-    public var debugDescription: String { String(describing: value) }
+    // Never String(describing:): it finds this very conformance.
+    public var debugDescription: String {
+        switch value {
+        case .gregorian: "gregorian"
+        case .buddhist: "buddhist"
+        case .chinese: "chinese"
+        case .coptic: "coptic"
+        case .ethiopicAmeteMihret: "ethiopic"
+        case .ethiopicAmeteAlem: "ethiopic-amete-alem"
+        case .hebrew: "hebrew"
+        case .iso8601: "iso8601"
+        case .indian: "indian"
+        case .islamic: "islamic"
+        case .islamicCivil: "islamic-civil"
+        case .japanese: "japanese"
+        case .persian: "persian"
+        case .republicOfChina: "roc"
+        case .islamicTabular: "islamic-tbla"
+        case .islamicUmmAlQura: "islamic-umalqura"
+        @unknown default: "unknown"
+        }
+    }
 }
 public struct EncoreCollation: CustomDebugStringConvertible { let value: Locale.Collation; public var debugDescription: String { value.identifier } }
 public struct EncoreCurrency: CustomDebugStringConvertible { let value: Locale.Currency; public var debugDescription: String { value.identifier } }
@@ -66,7 +87,12 @@ public struct EncoreSubdivision: CustomDebugStringConvertible { let value: Local
 public struct EncoreVariant: CustomDebugStringConvertible { let value: Locale.Variant; public var debugDescription: String { value.identifier } }
 public struct EncoreStringIndex: CustomDebugStringConvertible {
     let value: String.Index
-    public var debugDescription: String { String(describing: value) }
+    // As in 23[utf8]+1: how far into the text, counted in which units, and how far into a character of the other encoding.
+    public var debugDescription: String {
+        let bits = unsafeBitCast(value, to: UInt64.self), inside = bits >> 14 & 3
+        let unit = switch bits >> 2 & 3 { case 1: "utf8"; case 2: "utf16"; case 3: "any"; default: "unknown" }
+        return "\(bits >> 16)[\(unit)]" + (inside == 0 ? "" : "+\(inside)")
+    }
 }
 
 public struct EncoreUnitCurve: Hashable {
@@ -107,7 +133,7 @@ extension ButtonBorderShape {
     // The result's type is Apple's own, which apps have compiled in.
     @_silgen_name("$s7SwiftUI17ButtonBorderShapeV5inset2byQr12CoreGraphics7CGFloatV_tF") public func encoreInset(by amount: CGFloat) -> some InsettableShape { EncoreButtonInset(value: self, amount: amount) }
 }
-extension Calendar.Identifier { @_silgen_name("$s10Foundation8CalendarV10IdentifierO16debugDescriptionSSvg") public func encoreDebug() -> String { String(describing: self) } }
+extension Calendar.Identifier { @_silgen_name("$s10Foundation8CalendarV10IdentifierO16debugDescriptionSSvg") public func encoreDebug() -> String { EncoreCalendarIdentifier(value: self).debugDescription } }
 extension Locale.Collation { @_silgen_name("$s10Foundation6LocaleV9CollationV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
 extension Locale.Currency { @_silgen_name("$s10Foundation6LocaleV8CurrencyV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
 extension Locale.LanguageCode { @_silgen_name("$s10Foundation6LocaleV12LanguageCodeV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }

@@ -11,9 +11,10 @@ struct EncoreChartScroll: Equatable {
     var start: Double?                                      // where it begins, for the initial position or the app's binding
     var locate: ((ChartProxy) -> CGFloat?)?
     var report: ((ChartProxy, CGFloat) -> Void)?
-    static func == (a: Self, b: Self) -> Bool { a.isHorizontal == b.isHorizontal && a.length == b.length && a.start == b.start && (a.locate == nil) == (b.locate == nil) }
+    var rest: ((inout ScrollTarget, ScrollTargetBehaviorContext, ChartProxy) -> Void)?      // where it comes to rest
+    static func == (a: Self, b: Self) -> Bool { a.isHorizontal == b.isHorizontal && a.length == b.length && a.start == b.start && (a.locate == nil) == (b.locate == nil) && (a.rest == nil) == (b.rest == nil) }
     func filled(from other: Self) -> Self {
-        Self(isHorizontal: isHorizontal ?? other.isHorizontal, length: length ?? other.length, start: start ?? other.start, locate: locate ?? other.locate, report: report ?? other.report)
+        Self(isHorizontal: isHorizontal ?? other.isHorizontal, length: length ?? other.length, start: start ?? other.start, locate: locate ?? other.locate, report: report ?? other.report, rest: rest ?? other.rest)
     }
 }
 // The modifiers come in any order: those outside of chartScrollableAxes reach it through the environment, those inside as a preference.
@@ -71,6 +72,7 @@ private struct Host<Chart: View>: View {
                         .frame(width: wide, height: m.size.height, alignment: .leading)
                         .background(Finder { found($0, settings) })
                 }
+                .modifier(Resting(rest: settings.rest) { box.wrappedValue.proxy })
                 .frame(width: m.plot.width, height: m.size.height)
                 .offset(x: m.plot.minX)
             }
@@ -167,7 +169,11 @@ extension View {
     nonisolated public func chartYVisibleDomain<P: Plottable & Numeric>(length: P) -> some View { self }
     nonisolated public func chartScrollPosition(initialY: some Plottable) -> some View { self }
     nonisolated public func chartScrollPosition(y: Binding<some Plottable>) -> some View { self }
-    nonisolated public func chartScrollTargetBehavior(_ behavior: some EncoreChartsScroll::ChartScrollTargetBehavior) -> some View { self }
+    nonisolated public func chartScrollTargetBehavior(_ behavior: some EncoreChartsScroll::ChartScrollTargetBehavior) -> some View {
+        modifier(Part(part: .init(rest: { target, context, proxy in
+            behavior.updateTarget(&target, context: EncoreChartsScroll::ChartScrollTargetBehaviorContext(chartProxy: proxy, context: context))
+        })))
+    }
 }
 private struct Following<P: Plottable>: ViewModifier {
     @Binding var value: P
@@ -178,7 +184,19 @@ private struct Following<P: Plottable>: ViewModifier {
     }
 }
 
-// MARK: Where a chart comes to rest: kept, but iOS 16's charts stop anywhere
+// MARK: Where a chart comes to rest
+
+private struct Resting: ViewModifier {
+    let rest: ((inout ScrollTarget, ScrollTargetBehaviorContext, ChartProxy) -> Void)?
+    let proxy: () -> ChartProxy?
+    struct Behavior: ScrollTargetBehavior {
+        let rest: (inout ScrollTarget, ScrollTargetBehaviorContext, ChartProxy) -> Void, proxy: () -> ChartProxy?
+        func updateTarget(_ target: inout ScrollTarget, context: ScrollTargetBehaviorContext) { if let proxy = proxy() { rest(&target, context, proxy) } }
+    }
+    @ViewBuilder func body(content: Content) -> some View {
+        if let rest { content.scrollTargetBehavior(Behavior(rest: rest, proxy: proxy)) } else { content }
+    }
+}
 
 @available(iOS 17.0, *)
 @dynamicMemberLookup public struct ChartScrollTargetBehaviorContext {
@@ -194,28 +212,105 @@ public protocol ChartScrollTargetBehavior: ScrollTargetBehavior {
 extension EncoreChartsScroll::ChartScrollTargetBehavior { public func updateTarget(_ target: inout ScrollTarget, context: ScrollTargetBehaviorContext) {} }
 @available(iOS 17.0, *)
 public struct ValueAlignedLimitBehavior {
-    public static var automatic: Self { Self() }
-    public static var always: Self { Self() }
-    public static var never: Self { Self() }
+    enum Kind { case automatic, always, never }
+    let kind: Kind
+    public static var automatic: Self { Self(kind: .automatic) }
+    public static var always: Self { Self(kind: .always) }
+    public static var never: Self { Self(kind: .never) }
+}
+/// The values a chart can begin with: every so many, those of a calendar, or whole pages.
+enum EncoreChartSteps {
+    case every(Double), matching(DateComponents), page
+    /// The step next to `value`. A flick goes on to the next one in its direction.
+    func nearest(_ value: Double, toward direction: Double, page: (from: Double, length: Double)) -> Double? {
+        switch self {
+        case .every(let unit):
+            guard unit > 0 else { return nil }
+            return (value / unit).rounded(direction > 0 ? .up : direction < 0 ? .down : .toNearestOrAwayFromZero) * unit
+        case .matching(let components):
+            let date = Date(timeIntervalSinceReferenceDate: value), calendar = components.calendar ?? .current
+            let next = calendar.nextDate(after: date.addingTimeInterval(-0.001), matching: components, matchingPolicy: .nextTime)
+            let last = calendar.nextDate(after: date.addingTimeInterval(0.001), matching: components, matchingPolicy: .nextTime, direction: .backward)
+            guard let next, let last else { return (next ?? last)?.timeIntervalSinceReferenceDate }
+            let isLater = direction == 0 ? next.timeIntervalSince(date) < date.timeIntervalSince(last) : direction > 0
+            return (isLater ? next : last).timeIntervalSinceReferenceDate
+        case .page:
+            guard page.length > 0 else { return nil }
+            return page.from + ((value - page.from) / page.length).rounded(direction > 0 ? .up : direction < 0 ? .down : .toNearestOrAwayFromZero) * page.length
+        }
+    }
 }
 @available(iOS 17.0, *)
 public struct MajorValueAlignment<Value: Plottable> {
-    public static func unit(_ unit: Value) -> Self where Value: Numeric { Self() }
-    public static func matching(_ components: DateComponents) -> Self where Value == Date { Self() }
-    public static var page: Self { Self() }
+    let steps: EncoreChartSteps
+    public static func unit(_ unit: Value) -> Self where Value: Numeric { Self(steps: .every(number(unit) ?? 0)) }
+    public static func matching(_ components: DateComponents) -> Self where Value == Date { Self(steps: .matching(components)) }
+    public static var page: Self { Self(steps: .page) }
 }
 @available(iOS 17.0, *)
 public struct ValueAlignedChartScrollTargetBehavior: EncoreChartsScroll::ChartScrollTargetBehavior {
     public typealias Limit = EncoreChartsScroll::ValueAlignedLimitBehavior
-    nonisolated public init<T: Plottable & Numeric>(unit: T, majorAlignment: EncoreChartsScroll::MajorValueAlignment<T>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {}
-    nonisolated public init(matching components: DateComponents, majorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {}
-    nonisolated public init<X: Plottable & Numeric, Y: Plottable & Numeric>(xUnit: X, yUnit: Y, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<X>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Y>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {}
-    nonisolated public init(xMatching xComponents: DateComponents, yMatching yComponents: DateComponents, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {}
-    nonisolated public init<Y: Plottable & Numeric>(xMatching xComponents: DateComponents, yUnit: Y, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Y>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {}
-    nonisolated public init<X: Plottable & Numeric>(xUnit: X, yMatching yComponents: DateComponents, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<X>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {}
-    public func updateTarget(_ target: inout ScrollTarget, context: EncoreChartsScroll::ChartScrollTargetBehaviorContext) {}
+    let steps: EncoreChartSteps, major: EncoreChartSteps?, limit: EncoreChartsScroll::ValueAlignedLimitBehavior       // of the x axis
+    nonisolated public init<T: Plottable & Numeric>(unit: T, majorAlignment: EncoreChartsScroll::MajorValueAlignment<T>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {
+        steps = .every(number(unit) ?? 0); major = majorAlignment?.steps; limit = limitBehavior
+    }
+    nonisolated public init(matching components: DateComponents, majorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {
+        steps = .matching(components); major = majorAlignment?.steps; limit = limitBehavior
+    }
+    nonisolated public init<X: Plottable & Numeric, Y: Plottable & Numeric>(xUnit: X, yUnit: Y, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<X>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Y>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {
+        self.init(unit: xUnit, majorAlignment: xMajorAlignment, limitBehavior: limitBehavior)
+    }
+    nonisolated public init(xMatching xComponents: DateComponents, yMatching yComponents: DateComponents, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {
+        self.init(matching: xComponents, majorAlignment: xMajorAlignment, limitBehavior: limitBehavior)
+    }
+    nonisolated public init<Y: Plottable & Numeric>(xMatching xComponents: DateComponents, yUnit: Y, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Y>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {
+        self.init(matching: xComponents, majorAlignment: xMajorAlignment, limitBehavior: limitBehavior)
+    }
+    nonisolated public init<X: Plottable & Numeric>(xUnit: X, yMatching yComponents: DateComponents, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<X>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) {
+        self.init(unit: xUnit, majorAlignment: xMajorAlignment, limitBehavior: limitBehavior)
+    }
+
+    public func updateTarget(_ target: inout ScrollTarget, context: EncoreChartsScroll::ChartScrollTargetBehaviorContext) {
+        let proxy = context.chartProxy, scale = proxy.plotAreaSize.width / max(1, context.contentSize.width)
+        guard scale > 0 else { return }
+        func value(_ x: CGFloat) -> Double? {
+            proxy.value(atX: x * scale, as: Date.self)?.timeIntervalSinceReferenceDate ?? proxy.value(atX: x * scale, as: Double.self) ?? proxy.value(atX: x * scale, as: Int.self).map(Double.init)
+        }
+        let isDate = proxy.value(atX: 0, as: Date.self) != nil
+        let from = context.originalTarget.rect.minX, width = context.containerSize.width
+        guard var wanted = value(target.rect.minX), let start = value(from), let end = value(from + width) else { return }
+        // A flick goes on to a major step, as from month to month; a slow drag stops at the next small one.
+        let speed = context.velocity.dx, isFlick = abs(speed) > 0.2 || abs(target.rect.minX - from) > width / 2
+        let use = isFlick ? major ?? steps : steps, isLimited = limit.kind == .always || (limit.kind == .automatic && major != nil)
+        if isLimited { wanted = min(max(wanted, start - (end - start)), end) }
+        let page = (from: start, length: end - start)
+        guard let stop = use.nearest(wanted, toward: 0, page: page),
+              let x = isDate ? proxy.position(forX: Date(timeIntervalSinceReferenceDate: stop)) : proxy.position(forX: stop) else { return }
+        target.rect.origin.x = min(max(0, x / scale), max(0, context.contentSize.width - width))
+    }
+}
+@available(iOS 17.0, *)
+extension EncoreChartsScroll::ChartScrollTargetBehavior {
+    public static func valueAligned<P>(unit: P, majorAlignment: EncoreChartsScroll::MajorValueAlignment<P>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) -> EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior where Self == EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior, P: Plottable, P: Numeric {
+        .init(unit: unit, majorAlignment: majorAlignment, limitBehavior: limitBehavior)
+    }
+    public static func valueAligned(matching components: DateComponents, majorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) -> EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior where Self == EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior {
+        .init(matching: components, majorAlignment: majorAlignment, limitBehavior: limitBehavior)
+    }
+    public static func valueAligned<X, Y>(xUnit: X, yUnit: Y, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<X>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Y>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) -> EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior where Self == EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior, X: Plottable, X: Numeric, Y: Plottable, Y: Numeric {
+        .init(xUnit: xUnit, yUnit: yUnit, xMajorAlignment: xMajorAlignment, yMajorAlignment: yMajorAlignment, limitBehavior: limitBehavior)
+    }
+    public static func valueAligned(xMatching xComponents: DateComponents, yMatching yComponents: DateComponents, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) -> EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior where Self == EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior {
+        .init(xMatching: xComponents, yMatching: yComponents, xMajorAlignment: xMajorAlignment, yMajorAlignment: yMajorAlignment, limitBehavior: limitBehavior)
+    }
+    public static func valueAligned<Y>(xMatching xComponents: DateComponents, yUnit: Y, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Y>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) -> EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior where Self == EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior, Y: Plottable, Y: Numeric {
+        .init(xMatching: xComponents, yUnit: yUnit, xMajorAlignment: xMajorAlignment, yMajorAlignment: yMajorAlignment, limitBehavior: limitBehavior)
+    }
+    public static func valueAligned<X>(xUnit: X, yMatching yComponents: DateComponents, xMajorAlignment: EncoreChartsScroll::MajorValueAlignment<X>? = nil, yMajorAlignment: EncoreChartsScroll::MajorValueAlignment<Date>? = nil, limitBehavior: EncoreChartsScroll::ValueAlignedLimitBehavior = .automatic) -> EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior where Self == EncoreChartsScroll::ValueAlignedChartScrollTargetBehavior, X: Plottable, X: Numeric {
+        .init(xUnit: xUnit, yMatching: yComponents, xMajorAlignment: xMajorAlignment, yMajorAlignment: yMajorAlignment, limitBehavior: limitBehavior)
+    }
 }
 @available(iOS 17.0, *)
 extension PagingScrollTargetBehavior: EncoreChartsScroll::ChartScrollTargetBehavior {
-    public func updateTarget(_ target: inout ScrollTarget, context: EncoreChartsScroll::ChartScrollTargetBehaviorContext) {}
+    public func updateTarget(_ target: inout ScrollTarget, context: EncoreChartsScroll::ChartScrollTargetBehaviorContext) { updateTarget(&target, context: context.context) }
 }
