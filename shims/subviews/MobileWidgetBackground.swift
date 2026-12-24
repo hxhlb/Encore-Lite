@@ -12,6 +12,13 @@ import SwiftUI
 extension ContainerBackgroundPlacement {
     @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV9WidgetKitE6widgetACvgZ")
     public static func encoreWidgetPlacement() -> ContainerBackgroundPlacement { .init() }
+    // Behind the marketing content of a paywall (../missing/storeui/Subscriptions.swift), which is the view it is put on.
+    @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV010_StoreKit_aB0E012subscriptionF0ACvgZ")
+    public static func encoreStorePlacement() -> ContainerBackgroundPlacement { .init() }
+    @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV010_StoreKit_aB0E012subscriptionF10FullHeightACvgZ")
+    public static func encoreStoreFullHeightPlacement() -> ContainerBackgroundPlacement { .init() }
+    @_silgen_name("$s7SwiftUI28ContainerBackgroundPlacementV010_StoreKit_aB0E012subscriptionF6HeaderACvgZ")
+    public static func encoreStoreHeaderPlacement() -> ContainerBackgroundPlacement { .init() }
 }
 
 extension View {

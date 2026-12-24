@@ -3,6 +3,8 @@ import StoreKit
 
 public struct PurchaseIntent: Equatable, Identifiable, Sendable {
     public let product: Product
+    /// iOS 18: the win-back offer the purchase began with.
+    public let offer: Product.SubscriptionOffer?
     public var id: Product.ID { product.id }
 
     public struct PurchaseIntents: AsyncSequence {
