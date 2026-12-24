@@ -17,6 +17,7 @@ private struct BounceProbe: UIViewRepresentable {
     let axes: Axis.Set
     func makeUIView(context: Context) -> ScrollProbe {
         let view = ScrollProbe()
+        view.isSetting = true
         view.isUserInteractionEnabled = false
         return view
     }

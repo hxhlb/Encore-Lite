@@ -83,6 +83,7 @@ struct ScrollAnchorProbe: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> ScrollProbe {
         let probe = ScrollProbe()
+        probe.isSetting = true
         probe.isUserInteractionEnabled = false
         return probe
     }

@@ -62,6 +62,8 @@ final class ScrollProbe: UIView {
     private var attempts = 0
     private var provisional = false
     private var visibilityChanged = false
+    /// For what is set on a scroll view from outside: the one this is behind, never the one it is in.
+    var isSetting = false
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -153,7 +155,14 @@ final class ScrollProbe: UIView {
             for child in view.subviews { consider(child, visible: drawn) }
         }
         while let view = parent {
-            if let owner = view as? UIScrollView { best = owner; bestVisible = true; break }
+            if let owner = view as? UIScrollView {
+                // Put on a scroll view that is itself in the content of another, this lies behind it and is as large.
+                for child in view.subviews { consider(child, visible: true) }
+                if let inner = best, isSetting || Self.same(region, inner.convert(inner.bounds, to: nil)) { host = view; break }
+                (best, bestArea) = isSetting ? (nil, 0) : (owner, 0)
+                bestVisible = !isSetting
+                break
+            }
             if String(describing: type(of: view)).hasPrefix("_UIHostingView") {
                 host = view
                 for child in view.subviews { consider(child, visible: true) }
@@ -190,6 +199,11 @@ final class ScrollProbe: UIView {
             })
             current = node.superview
         }
+    }
+
+    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        let common = a.intersection(b), area = common.width * common.height
+        return area > 0 && area >= 0.85 * a.width * a.height && area >= 0.85 * b.width * b.height
     }
 
     private nonisolated func recheckVisibility() {
