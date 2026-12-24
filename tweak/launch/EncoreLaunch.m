@@ -23,15 +23,19 @@ static IMP hook(const char *cls, const char *name, const char *types, id block) 
 }
 
 // The alert goes through the system's notification service, which SpringBoard itself answers: never wait for it on the main thread.
-static void explain(NSString *name) {
+static void explain(NSString *name, NSString *app) {
     static dispatch_queue_t queue; static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("dev.encore.launch", DISPATCH_QUEUE_SERIAL); });
     dispatch_async(queue, ^{
-        static CFTypeRef shown;
+        static CFTypeRef shown; static dispatch_source_t timer;
         CFTypeRef (*create)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef) = dlsym(RTLD_DEFAULT, "CFUserNotificationCreate");
         SInt32 (*cancel)(CFTypeRef) = dlsym(RTLD_DEFAULT, "CFUserNotificationCancel");
         if (!create || !cancel) return;
-        if (shown) { cancel(shown); CFRelease(shown); shown = NULL; }       // tapped again: one alert, not a pile
+        void (^dismiss)(void) = ^{
+            if (timer) { dispatch_source_cancel(timer); timer = nil; }
+            if (shown) { cancel(shown); CFRelease(shown); shown = NULL; }
+        };
+        dismiss();                          // tapped again: one alert, not a pile
         NSDictionary *alert = @{
             @"AlertHeader": [NSString stringWithFormat:@"“%@” Is Not Ready Yet", name],
             @"AlertMessage": @"Encore Lite is still adapting it for iOS 16. This usually takes about a minute. Try again shortly.",
@@ -40,6 +44,12 @@ static void explain(NSString *name) {
         SInt32 error = 0;
         shown = create(NULL, 0, 0, &error, (__bridge CFDictionaryRef)alert);
         if (error) os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no alert (%d)", (int)error);
+        if (!shown) return;
+        // It would stay until someone taps OK: take it away when the app is ready.
+        timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 4);
+        dispatch_source_set_event_handler(timer, ^{ @autoreleasepool { if (!encoreWaits(app, ENCORE_LAUNCH_STATE)) dismiss(); } });
+        dispatch_resume(timer);
     });
 }
 
@@ -47,7 +57,7 @@ static BOOL held(id application) {
     NSURL *url = get(application, "bundleURL");
     if (![url isKindOfClass:NSURL.class] || !encoreWaits(url.path, ENCORE_LAUNCH_STATE)) return NO;
     NSString *name = get(application, "displayName");
-    explain([name isKindOfClass:NSString.class] && name.length ? name : url.lastPathComponent.stringByDeletingPathExtension);
+    explain([name isKindOfClass:NSString.class] && name.length ? name : url.lastPathComponent.stringByDeletingPathExtension, url.path);
     return YES;
 }
 

@@ -40,6 +40,9 @@ When the package is updated, `encore-patch auto` also brings the apps up to date
 lacked was bound to nothing in them, so they would never see what the new one adds. They are rewritten from the files on the phone,
 without decrypting them again, in a few seconds each, and stay as they were if anything fails. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
 
+On a rootful jailbreak the libraries are at the paths apps name, except `ImagePlayground` and `ContactProvider`. `/System` is read-only on
+some of these jailbreaks, so they are in `/usr/lib/encore-lite`, and the apps' load commands are changed to that (0.3.2; before it, dpkg failed there).
+
 ## Rootless
 
 iOS's own `/usr/lib` and `/System` are read-only there, so the libraries cannot be where a rewritten app looks for them. They are in
@@ -50,7 +53,7 @@ afterwards the load commands of these libraries are changed to `@loader_path/...
 When the package is updated, the next `encore-patch auto` copies the new libraries into the apps. Restoring an app removes them.
 
 On Dopamine the re-signed programs count as platform binaries, and iOS does not let those load libraries with the App Store's signature.
-So the libraries that need no rewriting are decrypted and signed again too (0.3.2; before it, ChatGPT stopped at launch). If one cannot be
+So the libraries that need no rewriting are signed again too, decrypted first if need be (0.3.2; before it, ChatGPT stopped at launch). If one cannot be
 decrypted, the third attempt leaves it as it is.
 
 RootHide is the same with the package's files in a folder whose name changes with each jailbreak. The apps note that name beside the
@@ -78,6 +81,7 @@ This packs components that the other build scripts left in `build/`; the version
 The rewriter is a C++ port of `scripts/rewrite_app.py` and `scripts/modern/retarget_metallib.py`. A change to one has to be made in
 the other, and these have to pass:
 
+- `tweak/tests/relocate.py`: the paths of the libraries that are not in `/System` on rootful jailbreaks.
 - `tweak/tests/waiting.py`: which apps `EncoreLaunch` holds back.
 - `tweak/tests/parity_metallib.py`: every shader library, byte for byte.
 - `tweak/tests/parity_macho.py`: every binary of twelve apps, byte for byte before signing.

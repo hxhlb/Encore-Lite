@@ -123,6 +123,8 @@ def components(jailbreak, patcher, installer, launch, data):
         'System/Library/Frameworks/ContactProvider.framework/ContactProvider': build / 'contacts/ContactProvider',
     }
     beside = 'usr/lib/'             # the folder of EncoreApps16
+    if not embeds:                  # /System is read-only on some rootful jailbreaks (relocatedPaths in main.mm)
+        libraries = {('usr/lib/encore-lite/' + p.name if name.startswith('System/') else name): p for name, p in libraries.items()}
     if embeds:                      # encore-patch copies them from one folder into the apps (kProvided in main.mm)
         beside = 'usr/lib/encore-lite/'
         libraries = {beside + p.name: side_by_side(p) for p in libraries.values()}
@@ -182,6 +184,7 @@ def package(architecture, files):
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():
+        assert not name.startswith('System/'), 'read-only on some phones: ' + name
         assert b'/Users/' not in data, 'local path in ' + name
     control = fill('control')
     size = sum(len(d) for d, _ in files.values()) // 1024
