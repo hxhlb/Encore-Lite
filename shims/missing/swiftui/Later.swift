@@ -227,3 +227,78 @@ extension EncoreSwiftUIMissing::ShaderLibrary {
         self.init(url: file)
     }
 }
+
+// MARK: - Shapes put together
+
+// Apps have the functions compiled in; these are the shapes they make. Path's own operations are in Paths.swift.
+private func combined<A: Shape, B: Shape>(_ a: A, _ b: B, _ rect: CGRect, _ eoFill: Bool, _ operation: (CGPath) -> (CGPath, CGPathFillRule) -> CGPath) -> Path {
+    Path(operation(a.path(in: rect).cgPath)(b.path(in: rect).cgPath, eoFill ? .evenOdd : .winding))
+}
+@available(iOS 17.0, *)
+@frozen public struct _ShapeUnion<T: Shape, U: Shape>: Shape {
+    var lhs: T, rhs: U, eoFill: Bool
+    nonisolated public func path(in rect: CGRect) -> Path { combined(lhs, rhs, rect, eoFill, CGPath.union(_:using:)) }
+    nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { lhs.sizeThatFits(proposal) }
+    nonisolated public var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
+        get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
+        set { (lhs.animatableData, rhs.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+@available(iOS 17.0, *)
+@frozen public struct _ShapeIntersection<T: Shape, U: Shape>: Shape {
+    var lhs: T, rhs: U, eoFill: Bool
+    nonisolated public func path(in rect: CGRect) -> Path { combined(lhs, rhs, rect, eoFill, CGPath.intersection(_:using:)) }
+    nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { lhs.sizeThatFits(proposal) }
+    nonisolated public var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
+        get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
+        set { (lhs.animatableData, rhs.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+@available(iOS 17.0, *)
+@frozen public struct _ShapeSymmetricDifference<T: Shape, U: Shape>: Shape {
+    var lhs: T, rhs: U, eoFill: Bool
+    nonisolated public func path(in rect: CGRect) -> Path { combined(lhs, rhs, rect, eoFill, CGPath.symmetricDifference(_:using:)) }
+    nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { lhs.sizeThatFits(proposal) }
+    nonisolated public var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
+        get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
+        set { (lhs.animatableData, rhs.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+@available(iOS 17.0, *)
+@frozen public struct _ShapeLineIntersection<T: Shape, U: Shape>: Shape {
+    var lhs: T, rhs: U, eoFill: Bool
+    nonisolated public func path(in rect: CGRect) -> Path { combined(lhs, rhs, rect, eoFill, CGPath.lineIntersection(_:using:)) }
+    nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { lhs.sizeThatFits(proposal) }
+    nonisolated public var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
+        get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
+        set { (lhs.animatableData, rhs.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+@available(iOS 17.0, *)
+@frozen public struct _ShapeLineSubtraction<T: Shape, U: Shape>: Shape {
+    var lhs: T, rhs: U, eoFill: Bool
+    nonisolated public func path(in rect: CGRect) -> Path { combined(lhs, rhs, rect, eoFill, CGPath.lineSubtracting(_:using:)) }
+    nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { lhs.sizeThatFits(proposal) }
+    nonisolated public var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
+        get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
+        set { (lhs.animatableData, rhs.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+
+// MARK: - Text
+
+@available(iOS 17.0, *)
+extension LocalizedStringKey.StringInterpolation {
+    /// What the color is called: "dark blue". UIKit has the names.
+    public mutating func appendInterpolation(accessibilityName color: Color) { appendInterpolation(UIColor(color).accessibilityName) }
+}
+@available(iOS 17.0, *)
+extension Text {
+    public init<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == AttributedString { self.init(format.format(input)) }
+}
+@available(iOS 17.0, *)
+@frozen public struct _ConditionalTraitWritingModifier<Trait: _ViewTraitKey>: ViewModifier {
+    public var value: Trait.Value
+    public var isEnabled: Bool
+    @ViewBuilder public func body(content: Content) -> some View { if isEnabled { content._trait(Trait.self, value) } else { content } }
+}

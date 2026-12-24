@@ -100,3 +100,71 @@ extension UIWindowScene.ActivationRequestOptions {
     CGImageDestinationAddImage(target, picture, [kCGImagePropertyOrientation: turned[image.imageOrientation] ?? 1] as CFDictionary)
     return CGImageDestinationFinalize(target) ? Unmanaged.passRetained(data).autorelease() : nil
 }
+
+// MARK: Traits
+
+// UIKit has each of these once per kind of value; they all lead to the same storage (shims/trait-storage).
+extension UITraitCollection {
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == CGFloat { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == CGFloat { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == CGFloat? { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == CGFloat? { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == Double { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == Double { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == Double? { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == Double? { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == Int { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == Int { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == Int? { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == Int? { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value == Bool { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value == Bool { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T._CustomRawValue == CGFloat { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) where T._CustomRawValue == CGFloat { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T._CustomRawValue == Double { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) where T._CustomRawValue == Double { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T._CustomRawValue == Int { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: _UICustomRawRepresentableTraitDefinition>(_ trait: T.Type, value: T.Value) where T._CustomRawValue == Int { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value: RawRepresentable { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value: RawRepresentable { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value: RawRepresentable, T.Value.RawValue == CGFloat { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value: RawRepresentable, T.Value.RawValue == CGFloat { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value: RawRepresentable, T.Value.RawValue == Double { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value: RawRepresentable, T.Value.RawValue == Double { self.init(mutations: { $0[trait] = value }) }
+    public func replacing<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) -> UITraitCollection where T.Value: RawRepresentable, T.Value.RawValue == Int { modifyingTraits { $0[trait] = value } }
+    public convenience init<T: UITraitDefinition>(_ trait: T.Type, value: T.Value) where T.Value: RawRepresentable, T.Value.RawValue == Int { self.init(mutations: { $0[trait] = value }) }
+}
+extension UIPresentationController {
+    @discardableResult @MainActor public func registerForTraitChanges(_ traits: [UITrait], action: Selector) -> any UITraitChangeRegistration {
+        // It has the traits of the view it presents.
+        presentedViewController.registerForTraitChanges(traits, target: self, action: action)
+    }
+}
+extension UIWindowScene {
+    @discardableResult @MainActor public func registerForTraitChanges(_ traits: [UITrait], action: Selector) -> any UITraitChangeRegistration {
+        (windows.first ?? UIWindow(windowScene: self)).registerForTraitChanges(traits, target: self, action: action)
+    }
+}
+extension UIMutableTraits { public var listEnvironment: UIListEnvironment { get { .unspecified } set {} } }
+
+// MARK: Shadows of rows
+
+/// Kept, not drawn: iOS 16's rows have none.
+public struct UIShadowProperties: Hashable, @unchecked Sendable {
+    public var color: UIColor = .clear
+    public var opacity: CGFloat = 0
+    public var radius: CGFloat = 0
+    public var offset: CGSize = .zero
+    public var path: UIBezierPath?
+    public static func == (a: Self, b: Self) -> Bool { a.color == b.color && a.opacity == b.opacity && a.radius == b.radius && a.offset == b.offset && a.path == b.path }
+    public func hash(into hasher: inout Hasher) { hasher.combine(color); hasher.combine(opacity); hasher.combine(radius) }
+}
+extension UIBackgroundConfiguration {
+    public var shadowProperties: EncoreUIKitMore::UIShadowProperties { get { .init() } set {} }
+    public static func listHeader() -> UIBackgroundConfiguration { .listPlainHeaderFooter() }
+    public static func listFooter() -> UIBackgroundConfiguration { .listPlainHeaderFooter() }
+}

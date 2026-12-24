@@ -410,6 +410,8 @@ extension UITraitCollection {
 
   public func modifyingTraits(_ body: TraitMutations) -> UITraitCollection {
     let storage = _EncoreTraitOverridesStorage()
+    // The app's own traits are with this collection only: the new one would be without them.
+    if let own = _encStorage(for: self) { storage.values = own.values }
     var traits: any UIMutableTraits = UITraitOverrides(storage: storage)
     body(&traits)
     let made = _encMakeCollections(from: storage)
